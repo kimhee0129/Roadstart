@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>Roadstart</title>
+    <link rel="icon" href="/mark.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/app.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">본문으로 이동</a>
+    <aside class="rail">
+      <a class="brand" href="#overview"
+        ><img src="/mark.svg" alt="" />Roadstart</a
+      >
+      <nav aria-label="주 메뉴" id="nav"></nav>
+      <footer>
+        <i class="dot"></i><span>로컬 워크스페이스</span><small>0.1.0</small>
+      </footer>
+    </aside>
+    <main id="main" tabindex="-1">
+      <div id="content" aria-busy="true">불러오는 중…</div>
+    </main>
+    <dialog id="dialog">
+      <div class="dialog-top">
+        <h2 id="dialog-title"></h2>
+        <button
+          class="icon-button"
+          aria-label="닫기"
+          id="close-dialog"
+        ></button>
+      </div>
+      <div id="dialog-body"></div>
+    </dialog>
+    <div id="notice" role="status" aria-live="polite"></div>
+  </body>
+</html>

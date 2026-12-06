@@ -1,0 +1,96 @@
+import json
+import sqlite3
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+
+from .config import data_dir
+
+
+def now():
+    return datetime.now(UTC).isoformat(timespec="milliseconds")
+
+
+def encode(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS tools (
+    id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL,
+    description TEXT NOT NULL, source TEXT NOT NULL, native TEXT NOT NULL,
+    search_text TEXT NOT NULL, updated TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS tool_kind ON tools(kind);
+CREATE VIRTUAL TABLE IF NOT EXISTS documents USING fts5(
+    tool_id UNINDEXED, name, body, tokenize='unicode61'
+);
+CREATE TABLE IF NOT EXISTS vectors (
+    tool_id TEXT NOT NULL REFERENCES tools(id) ON DELETE CASCADE,
+    model TEXT NOT NULL, digest TEXT NOT NULL, vector BLOB NOT NULL,
+    PRIMARY KEY(tool_id,model)
+);
+CREATE TABLE IF NOT EXISTS sessions (
+    id TEXT PRIMARY KEY, project TEXT NOT NULL, updated TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS recommendations (
+    session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    query_key TEXT NOT NULL, query TEXT NOT NULL, ranking TEXT NOT NULL,
+    mode TEXT NOT NULL, updated TEXT NOT NULL, PRIMARY KEY(session_id,query_key)
+);
+CREATE TABLE IF NOT EXISTS evaluations (
+    id INTEGER PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    tool_id TEXT NOT NULL, context TEXT NOT NULL, author TEXT NOT NULL, scope TEXT NOT NULL,
+    feedback TEXT NOT NULL, updated TEXT NOT NULL,
+    UNIQUE(session_id,tool_id,context,author,scope)
+);
+CREATE INDEX IF NOT EXISTS evaluations_tool ON evaluations(tool_id,updated);
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS usage (
+    id INTEGER PRIMARY KEY, model TEXT NOT NULL, operation TEXT NOT NULL,
+    tokens INTEGER NOT NULL, cost REAL, created TEXT NOT NULL
+);
+"""
+
+
+class Database:
+    def __init__(self, path: Path | None = None):
+        self.path = path or data_dir() / "roadstart.sqlite3"
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.connect() as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.executescript(SCHEMA)
+
+    @contextmanager
+    def connect(self):
+        db = sqlite3.connect(self.path, timeout=15)
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys=ON")
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
+
+    def rows(self, sql, args=()):
+        with self.connect() as db:
+            return [dict(row) for row in db.execute(sql, args)]
+
+    def settings(self):
+        return {row["key"]: row["value"] for row in self.rows("SELECT * FROM settings")}
+
+    def set_settings(self, values):
+        with self.connect() as db:
+            db.executemany(
+                "INSERT OR REPLACE INTO settings VALUES (?,?)", values.items()
+            )
+
+
+def touch_session(db, session_id, project, stamp):
+    db.execute(
+        """
+        INSERT INTO sessions VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET
+        project=coalesce(nullif(excluded.project,''),sessions.project), updated=excluded.updated
+    """,
+        (session_id, project, stamp),
+    )

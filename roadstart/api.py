@@ -1,0 +1,242 @@
+import json
+import os
+from pathlib import Path
+from typing import Annotated, Literal
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, ConfigDict, StringConstraints
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from . import __version__, advisor, catalog, config, history
+from .codex import CodexError
+from .db import Database
+from .router import Router
+from .skill_scope import catalog_roots
+
+Short = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)
+]
+Text = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)
+]
+
+
+class Input(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class SessionInput(Input):
+    session_id: Short
+    project: str = ""
+
+
+class Query(SessionInput):
+    query: Text
+    cwd: str = ""
+
+
+class Feedback(SessionInput):
+    tool_id: Short
+    context: Text
+    feedback: Text
+    author: Literal["agent", "user"] = "agent"
+    scope: Literal["task", "preference"] = "task"
+
+
+class Edit(Input):
+    feedback: Text
+
+
+class Register(Input):
+    name: Short
+
+
+class Sync(Input):
+    cwd: str = ""
+
+
+class Settings(Input):
+    chat_model: Short | None = None
+    embed_model: Short | None = None
+    api_key: str | None = None
+
+
+def create_app(database=None, router_factory=Router):
+    database = database or Database()
+    app = FastAPI(title="Roadstart", version=__version__, docs_url=None, redoc_url=None)
+    app.add_middleware(
+        TrustedHostMiddleware,
+        allowed_hosts=["localhost", "127.0.0.1", "[::1]"],
+    )
+
+    @app.middleware("http")
+    async def local_only(request: Request, call_next):
+        if request.method not in {"GET", "HEAD", "OPTIONS"}:
+            origin = request.headers.get("origin")
+            if request.headers.get("x-roadstart") != "1" or (
+                origin and origin != str(request.base_url).rstrip("/")
+            ):
+                return JSONResponse(
+                    {"detail": "로컬 Roadstart 화면 또는 CLI에서 요청해 주세요."}, 403
+                )
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+        )
+        if request.url.path.startswith("/api"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.exception_handler(ValueError)
+    async def invalid(request, exc):
+        return JSONResponse({"detail": str(exc)}, 400)
+
+    @app.exception_handler(CodexError)
+    async def codex_error(request, exc):
+        return JSONResponse({"detail": str(exc)}, 502)
+
+    @app.exception_handler(KeyError)
+    async def missing(request, exc):
+        return JSONResponse({"detail": "항목을 찾을 수 없습니다."}, 404)
+
+    @app.get("/api/health")
+    def health():
+        return {"app": "roadstart", "version": __version__, "pid": os.getpid()}
+
+    @app.get("/api/overview")
+    def overview():
+        with database.connect() as db:
+            roots = sorted({str(path) for path in catalog_roots(db).values() if path})
+            counts = {
+                r[0]: r[1]
+                for r in db.execute("SELECT kind,count(*) FROM tools GROUP BY kind")
+            }
+            calls = dict(
+                db.execute(
+                    "SELECT count(*) AS calls,coalesce(sum(tokens),0) AS tokens,sum(cost) AS cost,count(cost) AS priced FROM usage"
+                ).fetchone()
+            )
+            totals = dict(
+                db.execute("""SELECT (SELECT count(*) FROM sessions) AS sessions,
+                (SELECT count(*) FROM recommendations) AS recommendations,(SELECT count(*) FROM evaluations) AS evaluations""").fetchone()
+            )
+        return {
+            "counts": counts,
+            "workspaces": roots,
+            "usage": calls,
+            "key_set": bool(config.api_key()),
+            **totals,
+            "last_sync": database.settings().get("last_sync"),
+            "recent_sessions": history.sessions(database)[:5],
+            "version": __version__,
+        }
+
+    @app.get("/api/catalog")
+    def tools_list():
+        with database.connect() as db:
+            roots = catalog_roots(db)
+            rows = db.execute(
+                "SELECT id,kind,name,description,source,updated FROM tools ORDER BY name COLLATE NOCASE,id"
+            )
+            return [
+                {
+                    **row,
+                    "workspace": str(roots[row["id"]])
+                    if roots.get(row["id"])
+                    else None,
+                }
+                for row in rows
+            ]
+
+    @app.post("/api/catalog/sync")
+    def sync(payload: Sync):
+        return catalog.refresh(database, payload.cwd or os.getcwd())
+
+    @app.post("/api/catalog/cli")
+    def add(payload: Register):
+        return catalog.register(database, payload.name, router_factory(database))
+
+    @app.get("/api/catalog/{ident:path}")
+    def detail(ident: str):
+        rows = database.rows(
+            "SELECT id,kind,name,description,source,native,updated FROM tools WHERE id=?",
+            (ident,),
+        )
+        if not rows:
+            raise KeyError(ident)
+        item = rows[0]
+        item["native"] = json.loads(item["native"])
+        return item
+
+    @app.delete("/api/catalog/{ident:path}")
+    def delete_tool(ident: str):
+        if not ident.startswith("cli:"):
+            raise ValueError("Codex 도구는 카탈로그 갱신으로 관리합니다.")
+        with database.connect() as db:
+            if not catalog.remove(db, ident):
+                raise KeyError(ident)
+        return {"deleted": True}
+
+    @app.post("/api/recommend")
+    def recommend(payload: Query):
+        return advisor.recommend(
+            database, router_factory(database), **payload.model_dump()
+        )
+
+    @app.get("/api/sessions")
+    def sessions():
+        return history.sessions(database)
+
+    @app.get("/api/sessions/{sid}")
+    def session(sid: str):
+        return advisor.session_detail(database, sid)
+
+    @app.get("/api/evaluations")
+    def list_evaluations():
+        return history.experiences(database)
+
+    @app.post("/api/evaluations")
+    def feedback(payload: Feedback):
+        return history.evaluate(database, **payload.model_dump())
+
+    @app.patch("/api/evaluations/{ident}")
+    def edit(ident: int, payload: Edit):
+        history.change_experience(database, ident, payload.feedback)
+        return {"updated": True}
+
+    @app.delete("/api/evaluations/{ident}")
+    def delete(ident: int):
+        history.change_experience(database, ident)
+        return {"deleted": True}
+
+    @app.get("/api/settings")
+    def settings():
+        data = database.settings()
+        return {
+            "chat_model": data.get("chat_model", config.CHAT_MODEL),
+            "embed_model": data.get("embed_model", config.EMBED_MODEL),
+            "key_set": bool(config.api_key()),
+            "key_env": bool(os.getenv("OPENROUTER_API_KEY")),
+        }
+
+    @app.patch("/api/settings")
+    def save_settings(payload: Settings):
+        values = payload.model_dump(exclude_none=True)
+        if "api_key" in values:
+            key = values.pop("api_key")
+            if os.getenv("OPENROUTER_API_KEY"):
+                raise HTTPException(409, "실행 환경의 OPENROUTER_API_KEY가 우선합니다.")
+            config.save_key(key.strip())
+        database.set_settings(values)
+        return settings()
+
+    app.mount(
+        "/",
+        StaticFiles(directory=Path(__file__).parent / "web", html=True),
+        name="dashboard",
+    )
+    return app
