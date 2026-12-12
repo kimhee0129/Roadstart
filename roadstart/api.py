@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, StringConstraints
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import __version__, advisor, catalog, config, history
+from . import __version__, advisor, billing, catalog, config, history
 from .codex import CodexError
 from .db import Database
 from .router import ProviderError, Router
@@ -127,11 +127,7 @@ def create_app(database=None, router_factory=Router):
                 r[0]: r[1]
                 for r in db.execute("SELECT kind,count(*) FROM tools GROUP BY kind")
             }
-            calls = dict(
-                db.execute(
-                    "SELECT count(*) AS calls,coalesce(sum(tokens),0) AS tokens,sum(cost) AS cost,count(cost) AS priced FROM usage"
-                ).fetchone()
-            )
+            calls = billing.usage_totals(db)
             totals = dict(
                 db.execute("""SELECT (SELECT count(*) FROM sessions) AS sessions,
                 (SELECT count(*) FROM recommendations) AS recommendations,(SELECT count(*) FROM evaluations) AS evaluations""").fetchone()
@@ -235,6 +231,10 @@ def create_app(database=None, router_factory=Router):
             "key_set": bool(config.api_key()),
             "key_env": bool(os.getenv("OPENROUTER_API_KEY")),
         }
+
+    @app.get("/api/billing/key")
+    def key_billing():
+        return router_factory(database).key_spend()
 
     @app.patch("/api/settings")
     def save_settings(payload: Settings):

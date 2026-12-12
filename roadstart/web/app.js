@@ -223,9 +223,10 @@ async function evaluations() {
   );
 }
 async function settingsPage() {
-  const [settings, overview] = await Promise.all([
+  const [settings, overview, keySpend] = await Promise.all([
     api("settings"),
     api("overview"),
+    api("billing/key").catch(() => null),
   ]);
   const usage = overview.usage;
   return (
@@ -238,7 +239,9 @@ async function settingsPage() {
   <label class="field">검색용 임베딩 모델 (선택)<input name="embed_model" maxlength="300" placeholder="비워 두면 Hydrogen만 호출" value="${esc(settings.embed_model)}"></label>
   <div class="actions"><button class="primary">설정 저장</button>${settings.key_set && !settings.key_env ? button("clear-key", "저장된 키 삭제") : ""}</div></form></section>
   <section class="settings panel block spacer"><h2>API 사용량</h2><p class="detail-text">호출 ${usage.calls}회 · ${usage.tokens.toLocaleString()} 토큰</p>
-  <p class="meta">보고된 비용 ${usage.cost === null ? "—" : "$" + usage.cost.toFixed(5)} · 비용 응답 ${usage.priced}건</p></section>`
+  <p>Roadstart ${usage.unknown && !usage.priced ? "확인된 금액 없음" : `${usage.unknown ? "확인된 금액" : "누적 비용"} $${esc(usage.verified_usd)}`}${usage.unknown ? ` · 금액 미확인 ${usage.unknown}건` : ""}</p>
+  ${usage.models.map((m) => `<p class="meta">${esc(m.model)} · ${m.unknown === m.calls ? "확인된 금액 없음" : "확인 $" + esc(m.verified)} · 미확인 ${m.unknown}건</p>`).join("")}
+  ${settings.key_set ? (keySpend ? `<h3 class="spacer">이 API 키 전체 사용액</h3><p>$${esc(keySpend.total_usd)} · OpenRouter 크레딧 $${esc(keySpend.credit_usd)} + BYOK 추정액 $${esc(keySpend.byok_usd)}</p>` : '<p class="meta">키 전체 사용액을 조회할 수 없어요.</p>') : ""}</section>`
   );
 }
 const screens = {

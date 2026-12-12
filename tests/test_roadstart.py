@@ -399,6 +399,66 @@ def test_remote_failure_reports_error_without_replacing_success(database):
     )
 
 
+def test_receipts_do_not_double_count_non_byok_or_assume_legacy_is_free(database):
+    from roadstart.billing import record_usage
+
+    with database.connect() as db:
+        db.execute(
+            "INSERT INTO usage(model,operation,tokens,cost,created) VALUES ('old','recommend',10,0,?)",
+            (now(),),
+        )
+    record_usage(
+        database,
+        config.CHAT_MODEL,
+        "recommend",
+        {
+            "usage": {
+                "cost": 0.125,
+                "is_byok": False,
+                "cost_details": {"upstream_inference_cost": 0.10},
+            }
+        },
+    )
+    record_usage(
+        database,
+        config.CHAT_MODEL,
+        "recommend",
+        {"usage": {"cost": 0, "is_byok": True}},
+    )
+    result = client(database).get("/api/overview").json()["usage"]
+    assert (
+        result["verified_usd"] == "0.125"
+        and result["unknown"] == 2
+        and result["total_usd"] is None
+        and result["cost"] is None
+        and result["priced"] == 1
+    )
+    cl = client(
+        database,
+        lambda db: Router(
+            db,
+            key="fake",
+            transport=httpx.MockTransport(
+                lambda req: httpx.Response(
+                    200,
+                    json={
+                        "data": {
+                            "usage": 0.000000021,
+                            "byok_usage": 1.123456789,
+                            "label": "private",
+                        }
+                    },
+                )
+            ),
+        ),
+    )
+    assert cl.get("/api/billing/key").json() == {
+        "credit_usd": "0.000000021",
+        "byok_usd": "1.123456789",
+        "total_usd": "1.123456810",
+    }
+
+
 def test_hydrogen_only_without_embeddings_even_when_no_word_matches(database):
     seed(database, "probe")
     calls = []

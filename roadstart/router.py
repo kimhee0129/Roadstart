@@ -2,11 +2,12 @@
 
 import json
 import math
+from decimal import Decimal
 
 import httpx
 
+from .billing import record_usage
 from .config import CHAT_MODEL, EMBED_MODEL, api_key
-from .db import now
 
 
 class ProviderError(RuntimeError):
@@ -40,21 +41,10 @@ class Router:
                     },
                 )
                 response.raise_for_status()
-                result = response.json()
+                result = response.json(parse_float=Decimal)
             if not isinstance(result, dict) or result.get("error"):
                 raise ValueError("provider error")
-            usage = result.get("usage") or {}
-            with self.db.connect() as db:
-                db.execute(
-                    "INSERT INTO usage(model,operation,tokens,cost,created) VALUES (?,?,?,?,?)",
-                    (
-                        payload["model"],
-                        operation,
-                        usage.get("total_tokens", 0),
-                        usage.get("cost"),
-                        now(),
-                    ),
-                )
+            record_usage(self.db, payload["model"], operation, result)
             return result
         except httpx.HTTPStatusError as exc:
             status = exc.response.status_code
@@ -62,6 +52,31 @@ class Router:
         except (httpx.HTTPError, ValueError, TypeError) as exc:
             raise ProviderError(
                 f"OpenRouter 응답 오류 ({type(exc).__name__})"
+            ) from None
+
+    def key_spend(self):
+        if not self.key:
+            return None
+        try:
+            with httpx.Client(timeout=8, transport=self.transport) as client:
+                response = client.get(
+                    "https://openrouter.ai/api/v1/key",
+                    headers={"Authorization": f"Bearer {self.key}"},
+                )
+                response.raise_for_status()
+                data = response.json(parse_float=Decimal)["data"]
+            credit, upstream = (
+                Decimal(str(data["usage"])),
+                Decimal(str(data["byok_usage"])),
+            )
+            return {
+                "credit_usd": format(credit, "f"),
+                "byok_usd": format(upstream, "f"),
+                "total_usd": format(credit + upstream, "f"),
+            }
+        except (httpx.HTTPError, ValueError, TypeError, KeyError, ArithmeticError):
+            raise ProviderError(
+                "OpenRouter에서 이 키의 누적 비용을 조회할 수 없습니다."
             ) from None
 
     def chat(self, instruction, data, operation):
@@ -104,7 +119,7 @@ class Router:
             rows = sorted(result["data"], key=lambda row: row["index"])
             if [r["index"] for r in rows] != list(range(len(texts))):
                 raise ValueError
-            vectors = [r["embedding"] for r in rows]
+            vectors = [[float(x) for x in r["embedding"]] for r in rows]
             if not vectors or any(
                 not v
                 or len(v) != len(vectors[0])
