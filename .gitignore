@@ -9,3 +9,15 @@ dist/
 output/
 .playwright-cli/
 .playwright-mcp/
+
+# Local credentials and Roadstart data when ROADSTART_HOME is inside the checkout
+.env
+.env.*
+!.env.example
+roadstart.sqlite3
+roadstart.sqlite3-*
+server-[0-9]*.json
+server-[0-9]*.log
+runtime/
+**/bin/roadstart.exe
+**/bin/.roadstart-*
