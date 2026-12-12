@@ -1,6 +1,9 @@
 """Regression tests for the public API, ranking, catalog sync and installer ownership."""
 
 import json
+from array import array
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 import httpx
 import pytest
@@ -554,6 +557,39 @@ def test_receipts_do_not_double_count_non_byok_or_assume_legacy_is_free(database
     }
 
 
+def test_embedding_route_with_single_input_only(database):
+    seed(database, "red", "blue", "green")
+    payloads = []
+
+    def respond(req):
+        if req.url.path.endswith("/embeddings"):
+            texts = json.loads(req.content)["input"]
+            payloads.append(texts)
+            if len(texts) > 1:
+                return httpx.Response(404)
+            return httpx.Response(
+                200, json={"data": [{"index": 0, "embedding": [1, len(texts[0])]}]}
+            )
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": '{"ranking":[]}'}}]}
+        )
+
+    cl = client(
+        database,
+        lambda db: Router(db, key="fake", transport=httpx.MockTransport(respond)),
+    )
+    assert query(cl, "blue")["warning"] is None
+    vectors = database.rows(
+        "SELECT t.search_text,v.vector FROM tools t JOIN vectors v ON v.tool_id=t.id"
+    )
+    assert len(vectors) == 3
+    for row in vectors:
+        assert list(array("f", row["vector"])) == [1, len(row["search_text"]) + 1]
+    payloads.clear()
+    assert query(cl, "green")["warning"] is None
+    assert payloads == [["green"]]
+
+
 def test_hydrogen_only_without_embeddings_even_when_no_word_matches(database):
     seed(database, "probe")
     calls = []
@@ -581,6 +617,35 @@ def test_hydrogen_only_without_embeddings_even_when_no_word_matches(database):
     cl.patch("/api/settings", json={"embed_model": ""}).raise_for_status()
     assert query(cl, "unrelated-phrase")["ranking"][0]["id"] == "mcp:probe"
     assert calls == [("/api/v1/chat/completions", config.CHAT_MODEL)]
+
+
+def test_parallel_queries_share_cold_index(database):
+    from roadstart.advisor import semantic
+
+    seed(database, "probe")
+    rows = database.rows("SELECT id,search_text FROM tools")
+    notes = {"mcp:probe": []}
+    requests = []
+    ready = Barrier(2)
+
+    def respond(req):
+        texts = json.loads(req.content)["input"]
+        requests.extend(texts)
+        return httpx.Response(200, json={"data": [{"index": 0, "embedding": [1.0]}]})
+
+    def search(query_text):
+        router = Router(database, key="fake", transport=httpx.MockTransport(respond))
+        ready.wait(timeout=5)
+        return semantic(database, router, rows, notes, query_text)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert list(pool.map(search, ["first", "second"])) == [
+            ["mcp:probe"],
+            ["mcp:probe"],
+        ]
+    assert sorted(requests) == sorted(
+        [rows[0]["search_text"] + "\n", "first", "second"]
+    )
 
 
 def test_only_lesson_and_scoped_user_feedback_feed_recommendations(database):

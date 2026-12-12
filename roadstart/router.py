@@ -5,6 +5,7 @@ import logging
 import math
 import random
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from decimal import Decimal
 from email.utils import parsedate_to_datetime
@@ -215,3 +216,24 @@ class Router:
             raise ProviderError(
                 "OpenRouter 임베딩 응답 형식을 확인해 주세요."
             ) from None
+
+    def embed_documents(self, texts):
+        """Yield ordered chunks so a later provider failure preserves indexed work."""
+        for start in range(0, len(texts), 32):
+            batch = texts[start : start + 32]
+            try:
+                vectors = self.embed(batch)
+            except ProviderHTTPError as exc:
+                if len(batch) == 1 or exc.status not in (400, 404, 413):
+                    raise
+                # Some routes accept one document only. Verify that route before fan-out.
+                yield start, self.embed(batch[:1])
+                with ThreadPoolExecutor(max_workers=4) as pool:
+                    for offset in range(start + 1, len(texts), 4):
+                        group = texts[offset : offset + 4]
+                        yield (
+                            offset,
+                            list(pool.map(lambda t: self.embed([t])[0], group)),
+                        )
+                return
+            yield start, vectors
