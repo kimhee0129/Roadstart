@@ -12,7 +12,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from . import __version__, advisor, catalog, config, history
 from .codex import CodexError
 from .db import Database
-from .router import Router
+from .router import ProviderError, Router
 from .skill_scope import catalog_roots
 
 Short = Annotated[
@@ -65,7 +65,9 @@ class Sync(Input):
 
 class Settings(Input):
     chat_model: Short | None = None
-    embed_model: Short | None = None
+    embed_model: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] | None
+    ) = None
     api_key: str | None = None
 
 
@@ -104,6 +106,10 @@ def create_app(database=None, router_factory=Router):
     @app.exception_handler(CodexError)
     async def codex_error(request, exc):
         return JSONResponse({"detail": str(exc)}, 502)
+
+    @app.exception_handler(ProviderError)
+    async def provider_error(request, exc):
+        return JSONResponse({"detail": f"Roadstart 요청 실패 · {exc}"}, exc.status)
 
     @app.exception_handler(KeyError)
     async def missing(request, exc):
@@ -224,7 +230,7 @@ def create_app(database=None, router_factory=Router):
     def settings():
         data = database.settings()
         return {
-            "chat_model": data.get("chat_model", config.CHAT_MODEL),
+            "chat_model": config.CHAT_MODEL,
             "embed_model": data.get("embed_model", config.EMBED_MODEL),
             "key_set": bool(config.api_key()),
             "key_env": bool(os.getenv("OPENROUTER_API_KEY")),
@@ -233,6 +239,10 @@ def create_app(database=None, router_factory=Router):
     @app.patch("/api/settings")
     def save_settings(payload: Settings):
         values = payload.model_dump(exclude_none=True)
+        if values.get("chat_model", config.CHAT_MODEL) != config.CHAT_MODEL:
+            raise ValueError(
+                "추천과 CLI 요약에는 Gemini Hydrogen만 사용할 수 있습니다."
+            )
         if "api_key" in values:
             key = values.pop("api_key")
             if os.getenv("OPENROUTER_API_KEY"):

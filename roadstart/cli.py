@@ -97,7 +97,7 @@ def endpoint(args):
                 "chat_model": args.chat_model,
                 "embed_model": args.embed_model,
             }.items()
-            if v
+            if v is not None
         }
         if args.set_key or args.clear_key:
             data["api_key"] = (

@@ -7,17 +7,17 @@ import time
 import httpx
 import pytest
 import uvicorn
+from stub_router import StubRouter
 
 from roadstart import config
 from roadstart.api import create_app
 from roadstart.db import Database
-from roadstart.router import Router
 
 
 @pytest.fixture
 def dashboard(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "api_key", lambda: "")
-    app = create_app(Database(tmp_path / "ui.sqlite"), lambda db: Router(db, key=""))
+    app = create_app(Database(tmp_path / "ui.sqlite"), StubRouter)
     server = uvicorn.Server(uvicorn.Config(app, log_level="error"))
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
@@ -92,6 +92,20 @@ def test_dashboard_roundtrip_and_narrow_layout(dashboard):
             click("button", "추천받기")
             page.locator(".result").get_by_text("python", exact=True).wait_for()
             assert "검증은 headless로 실행" in page.locator(".result").inner_text()
+            page.route(
+                "**/api/recommend",
+                lambda route: route.fulfill(
+                    status=429,
+                    json={"detail": "OpenRouter HTTP 429 · 요청 한도에 도달했습니다."},
+                ),
+            )
+            click("button", "추천받기")
+            page.get_by_role("alert").filter(has_text="HTTP 429").wait_for()
+            assert page.locator(".result").count() == 0
+            assert (
+                page.get_by_role("textbox", name="작업 목적").input_value()
+                == "python으로 브라우저 검증"
+            )
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             click("link", "세션")
             page.get_by_role(

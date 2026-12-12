@@ -2,8 +2,8 @@ import os
 from pathlib import Path
 
 PORT = 47327
-CHAT_MODEL = "openai/gpt-4.1-mini"
-EMBED_MODEL = "openai/text-embedding-3-small"
+CHAT_MODEL = "~google/gemini-hydrogen-latest"
+EMBED_MODEL = ""
 
 
 def data_dir() -> Path:

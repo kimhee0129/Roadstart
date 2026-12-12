@@ -172,82 +172,61 @@ def recommend(database, router, query, session_id, project, cwd=""):
         if any(terms & set(tokens(n["context"] + " " + n["feedback"])) for n in group):
             by_note.append(ident)
     groups = [exact, words, by_note]
-    mode = "local"
-    warning = None
-    if tools and router.key:
-        try:
-            groups.append(
-                semantic(database, router, list(tools.values()), notes, query)
-            )
-        except ProviderError as exc:
-            warning = str(exc)
+    if not router.key:
+        raise ProviderError("설정에서 OpenRouter API 키를 연결해 주세요.", status=503)
+    if tools and router.embed_model:
+        groups.append(semantic(database, router, list(tools.values()), notes, query))
     candidates = merge(groups)
+    # With external embeddings disabled, let Hydrogen inspect the available names
+    # when the query shares no vocabulary with the catalog.
+    names_only = bool(tools and not candidates)
+    if names_only:
+        candidates = list(tools)
     ranking = []
-    if router.key and candidates:
+    if candidates:
         payload = [
             {
                 "id": k,
                 "name": tools[k]["name"],
                 "kind": tools[k]["kind"],
-                "description": tools[k]["description"][:1000],
-                "specification": tools[k]["search_text"][:1500],
+                "specification": tools[k]["description"][:100]
+                if names_only
+                else tools[k]["search_text"][:1000],
                 "matched_detail": details.get(k),
                 "experience": relevant_notes(notes[k], query),
             }
             for k in candidates
         ]
-        try:
-            answer = router.chat(
-                PROMPT, {"task": query, "candidates": payload}, "recommend"
-            )
-            if not isinstance(answer.get("ranking"), list):
-                raise ProviderError("OpenRouter 추천 목록 형식 오류")
-            seen = set()
-            for entry in answer["ranking"]:
-                if not isinstance(entry, dict):
-                    continue
-                ident, reason = entry.get("id"), entry.get("reason")
-                if (
-                    isinstance(ident, str)
-                    and ident in candidates
-                    and ident not in seen
-                    and isinstance(reason, str)
-                    and reason.strip()
-                ):
-                    seen.add(ident)
-                    ranking.append(
-                        {
-                            "id": ident,
-                            "name": tools[ident]["name"],
-                            "reason": reason.strip()[:1500],
-                        }
-                    )
-                if len(ranking) >= 5:
-                    break
-            if answer["ranking"] and not ranking:
-                raise ProviderError("유효한 카탈로그 도구를 포함한 응답이 없습니다.")
-            mode = "openrouter"
-        except ProviderError as exc:
-            warning = str(exc)
-    if mode == "local":
-        # A provider failure must not present vector-only neighbors as vetted recommendations.
-        local = merge([exact, words, by_note])
-        if exact:
-            local = [ident for ident in local if ident in exact]
-        for ident in local[:5]:
-            if ident in exact:
-                reason = f"작업에 명시한 도구 · {tools[ident]['name']}"
-            elif ident in details:
-                reason = f"명세 일치 · {details[ident]['name']} — {details[ident]['description'][:180]}"
-            else:
-                reason = (
-                    "관련 사용 경험 · "
-                    + relevant_notes(notes[ident], query)[0]["feedback"][:180]
+        answer = router.chat(
+            PROMPT, {"task": query, "candidates": payload}, "recommend"
+        )
+        if not isinstance(answer.get("ranking"), list):
+            raise ProviderError("Hydrogen 추천 목록의 응답 형식을 확인해 주세요.")
+        seen = set()
+        for entry in answer["ranking"]:
+            if not isinstance(entry, dict):
+                continue
+            ident, reason = entry.get("id"), entry.get("reason")
+            if (
+                isinstance(ident, str)
+                and ident in candidates
+                and ident not in seen
+                and isinstance(reason, str)
+                and reason.strip()
+            ):
+                seen.add(ident)
+                ranking.append(
+                    {
+                        "id": ident,
+                        "name": tools[ident]["name"],
+                        "reason": reason.strip()[:1500],
+                    }
                 )
-            ranking.append(
-                {"id": ident, "name": tools[ident]["name"], "reason": reason}
-            )
-    # Keep explicit user directions visible even when running without a model.
+            if len(ranking) >= 5:
+                break
+        if answer["ranking"] and not ranking:
+            raise ProviderError("Hydrogen 응답에 유효한 카탈로그 도구가 없습니다.")
+    mode = "openrouter" if candidates else "empty"
     for entry in ranking:
         preferences = [
             n
@@ -277,7 +256,7 @@ def recommend(database, router, query, session_id, project, cwd=""):
     return {
         "ranking": ranking,
         "mode": mode,
-        "warning": warning,
+        "warning": None,
         "session_id": session_id,
     }
 

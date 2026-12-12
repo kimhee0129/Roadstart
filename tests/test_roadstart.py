@@ -5,6 +5,7 @@ import json
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from stub_router import StubRouter
 
 from roadstart import catalog, codex, config, install
 from roadstart.api import create_app
@@ -14,12 +15,14 @@ from roadstart.router import Router
 
 @pytest.fixture
 def database(tmp_path):
-    return Database(tmp_path / "roadstart.sqlite3")
+    db = Database(tmp_path / "roadstart.sqlite3")
+    db.set_settings({"embed_model": "test-embedding"})
+    return db
 
 
 def client(database, factory=None):
     return TestClient(
-        create_app(database, factory or (lambda db: Router(db, key=""))),
+        create_app(database, factory or StubRouter),
         base_url="http://127.0.0.1",
         headers={"X-Roadstart": "1"},
     )
@@ -367,8 +370,10 @@ def test_remote_ranking_cache_preferences_and_usage(database):
     assert len(calls) == 8 and len(calls[-3][1]["input"]) == 1
 
 
-def test_remote_failure_falls_back_and_reports(database):
+def test_remote_failure_reports_error_without_replacing_success(database):
     seed(database, "probe")
+    query(client(database), "probe")
+    saved = database.rows("SELECT * FROM recommendations")
     cl = client(
         database,
         lambda db: Router(
@@ -377,12 +382,50 @@ def test_remote_failure_falls_back_and_reports(database):
             transport=httpx.MockTransport(lambda req: httpx.Response(401)),
         ),
     )
-    result = query(cl, "probe")
-    assert (
-        result["mode"] == "local"
-        and "401" in result["warning"]
-        and len(result["ranking"]) == 1
+    response = cl.post(
+        "/api/recommend", json={"session_id": "thread", "query": "probe"}
     )
+    assert response.status_code == 401 and "401" in response.json()["detail"]
+    assert (
+        "ranking" not in response.json()
+        and database.rows("SELECT * FROM recommendations") == saved
+    )
+    offline = client(database, lambda db: Router(db, key=""))
+    assert (
+        offline.post(
+            "/api/recommend", json={"session_id": "thread", "query": "probe"}
+        ).status_code
+        == 503
+    )
+
+
+def test_hydrogen_only_without_embeddings_even_when_no_word_matches(database):
+    seed(database, "probe")
+    calls = []
+
+    def respond(req):
+        body = json.loads(req.content)
+        calls.append((req.url.path, body["model"]))
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": '{"ranking":[{"id":"mcp:probe","reason":"matched"}]}'
+                        }
+                    }
+                ]
+            },
+        )
+
+    cl = client(
+        database,
+        lambda db: Router(db, key="fake", transport=httpx.MockTransport(respond)),
+    )
+    cl.patch("/api/settings", json={"embed_model": ""}).raise_for_status()
+    assert query(cl, "unrelated-phrase")["ranking"][0]["id"] == "mcp:probe"
+    assert calls == [("/api/v1/chat/completions", config.CHAT_MODEL)]
 
 
 def test_only_lesson_and_scoped_user_feedback_feed_recommendations(database):

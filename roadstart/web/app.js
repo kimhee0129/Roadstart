@@ -52,6 +52,7 @@ let catalog = [],
   ticket = 0,
   syncPending = false,
   lastAnswer = null,
+  recommendError = "",
   lastQuery = "",
   advisePending = false,
   syncReport = null;
@@ -92,8 +93,9 @@ function syncStatus() {
   return `<details class="message"><summary>갱신 결과 · 안내 ${syncReport.length}건</summary>${syncReport.map((x) => `<div>${esc(x)}</div>`).join("")}</details>`;
 }
 function responseBox() {
+  if (recommendError) return `<div class="results message error" role="alert">${esc(recommendError)}</div>`;
   if (!lastAnswer) return "";
-  return `<section class="results panel block"><div class="section-head"><h2>추천 결과</h2><span class="type">${lastAnswer.mode === "local" ? "로컬 검색" : "OpenRouter"}</span></div>
+  return `<section class="results panel block"><div class="section-head"><h2>추천 결과</h2><span class="type">${lastAnswer.mode === "empty" ? "후보 없음" : "Hydrogen"}</span></div>
   <p class="meta">${esc(lastQuery)}</p>${lastAnswer.warning ? `<p class="message">${esc(lastAnswer.warning)}</p>` : ""}${ranking(lastAnswer.ranking)}</section>`;
 }
 async function overview() {
@@ -113,7 +115,7 @@ async function overview() {
   ${workspacePicker(data.workspaces)}
   <input name="query" aria-label="작업 목적" placeholder="어떤 작업에 도구가 필요한가요?" maxlength="4000" required value="${esc(lastQuery)}">
   <button class="inline primary" ${advisePending ? "disabled" : ""}>${advisePending ? "찾는 중…" : "추천받기"}${icon("arrow-up-right")}</button></form>
-  <p class="meta">${data.key_set ? `OpenRouter · ${data.usage.calls}회 호출 · 보고된 비용 ${data.usage.cost === null ? "—" : "$" + data.usage.cost.toFixed(5)}` : '현재 로컬 검색 사용 중 · <a href="#settings">OpenRouter 연결</a>'}</p></section>
+  <p class="meta">${data.key_set ? `Hydrogen · <a href="#settings">API 비용</a>` : '<a href="#settings">추천에 필요한 OpenRouter API 키 연결</a>'}</p></section>
   ${responseBox()}<section class="stats panel" aria-label="워크스페이스 통계">${stats.map(([n, v]) => `<div class="stat"><div>${n}</div><strong>${v.toLocaleString()}</strong></div>`).join("")}</section>
   <div class="split"><section class="panel block"><div class="section-head"><h2>최근 세션</h2><a href="#sessions">모두 보기</a></div>
   ${data.recent_sessions.length ? data.recent_sessions.map(sessionRow).join("") : empty("첫 추천을 받으면 이곳에 작업과 평가가 모여요.")}</section>
@@ -231,9 +233,9 @@ async function settingsPage() {
     `<section class="panel settings"><form id="settings-form">
   <div class="section-head"><h2>OpenRouter</h2><span class="type">${settings.key_set ? "키 설정됨" : "키 미설정"}</span></div>
   <label class="field">API 키<input type="password" autocomplete="new-password" name="api_key" ${settings.key_env ? "disabled" : ""} placeholder="${settings.key_env ? "환경 변수에서 불러옴" : settings.key_set ? "새 키를 입력하면 교체" : "OpenRouter API 키"}">
-  <small class="meta">${settings.key_env ? "실행 환경에서 키를 관리하고 있어요." : "키는 Windows 자격 증명 관리자에 보관해요. 키를 입력하면 추천과 임베딩에 OpenRouter를 사용해요."}</small></label>
-  <label class="field">추천 모델<input name="chat_model" required maxlength="300" value="${esc(settings.chat_model)}"></label>
-  <label class="field">임베딩 모델<input name="embed_model" required maxlength="300" value="${esc(settings.embed_model)}"></label>
+  <small class="meta">${settings.key_env ? "실행 환경에서 키를 관리하고 있어요." : "키는 Windows 자격 증명 관리자에 보관해요."}</small></label>
+  <label class="field">추천·요약 모델<input readonly value="${esc(settings.chat_model)}"></label>
+  <label class="field">검색용 임베딩 모델 (선택)<input name="embed_model" maxlength="300" placeholder="비워 두면 Hydrogen만 호출" value="${esc(settings.embed_model)}"></label>
   <div class="actions"><button class="primary">설정 저장</button>${settings.key_set && !settings.key_env ? button("clear-key", "저장된 키 삭제") : ""}</div></form></section>
   <section class="settings panel block spacer"><h2>API 사용량</h2><p class="detail-text">호출 ${usage.calls}회 · ${usage.tokens.toLocaleString()} 토큰</p>
   <p class="meta">보고된 비용 ${usage.cost === null ? "—" : "$" + usage.cost.toFixed(5)} · 비용 응답 ${usage.priced}건</p></section>`
@@ -401,6 +403,7 @@ document.addEventListener("change", (e) => {
     workspace = e.target.value;
     sessionStorage.setItem("roadstart.workspace", workspace);
     lastAnswer = null;
+    recommendError = "";
     document.querySelector(".results")?.remove();
   }
 });
@@ -419,6 +422,10 @@ document.addEventListener("submit", async (e) => {
   try {
     if (form.id === "recommend-form") {
       advisePending = true;
+      recommendError = "";
+      lastAnswer = null;
+      lastQuery = values.query;
+      document.querySelector(".results")?.remove();
       const result = await api("recommend", "POST", {
         ...session,
         query: values.query,
@@ -452,7 +459,11 @@ document.addEventListener("submit", async (e) => {
     }
     await render();
   } catch (err) {
-    problem(err);
+    if (form.id === "recommend-form" && workspace === (values.cwd || "")) {
+      recommendError = err.message;
+      advisePending = false;
+      await render();
+    } else problem(err);
   } finally {
     advisePending = false;
     submit.disabled = false;

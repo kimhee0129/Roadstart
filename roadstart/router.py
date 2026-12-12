@@ -10,7 +10,9 @@ from .db import now
 
 
 class ProviderError(RuntimeError):
-    pass
+    def __init__(self, message, status=502):
+        super().__init__(message)
+        self.status = status
 
 
 class Router:
@@ -18,7 +20,7 @@ class Router:
         self.db = database
         self.key = api_key() if key is None else key
         settings = database.settings()
-        self.chat_model = settings.get("chat_model", CHAT_MODEL)
+        self.chat_model = CHAT_MODEL
         self.embed_model = settings.get("embed_model", EMBED_MODEL)
         self.transport = transport
 
@@ -55,7 +57,8 @@ class Router:
                 )
             return result
         except httpx.HTTPStatusError as exc:
-            raise ProviderError(f"OpenRouter HTTP {exc.response.status_code}") from None
+            status = exc.response.status_code
+            raise ProviderError(f"OpenRouter HTTP {status}", status) from None
         except (httpx.HTTPError, ValueError, TypeError) as exc:
             raise ProviderError(
                 f"OpenRouter 응답 오류 ({type(exc).__name__})"
@@ -67,10 +70,16 @@ class Router:
             {
                 "model": self.chat_model,
                 "temperature": 0,
+                "reasoning": {"effort": "low"},
                 "response_format": {"type": "json_object"},
                 "messages": [
                     {"role": "system", "content": instruction},
-                    {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
+                    {
+                        "role": "user",
+                        "content": json.dumps(
+                            data, ensure_ascii=False, separators=(",", ":")
+                        ),
+                    },
                 ],
             },
             operation,
