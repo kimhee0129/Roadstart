@@ -59,39 +59,42 @@ def test_dashboard_roundtrip_and_narrow_layout(dashboard):
             click("link", "사용 경험")
             click("button", "의견 기록")
             page.get_by_label("적용 범위").select_option("preference")
-            page.get_by_label("어떤 작업이었나요?").fill("브라우저 검증")
-            page.get_by_label("의견", exact=True).fill("검증은 headless로 실행")
+            page.get_by_label("어떤 작업이었나요?").fill("browser QA")
+            page.get_by_label("의견", exact=True).fill("Run QA headless")
+            page.get_by_label("사용자 원문 (선택)").fill("검증은 헤드리스로 실행")
             click("button", "기록")
-            page.get_by_text("검증은 headless로 실행", exact=True).wait_for()
+            page.get_by_text("사용자 원문", exact=True).click()
+            page.get_by_text("검증은 헤드리스로 실행", exact=True).wait_for()
+            page.get_by_text("Run QA headless", exact=True).wait_for()
             httpx.post(
                 dashboard + "/api/evaluations",
                 headers={"X-Roadstart": "1"},
                 json={
                     "session_id": "prior",
                     "tool_id": "cli:python",
-                    "context": "로컬 점검",
-                    "feedback": "저장된 관찰",
+                    "context": "Local check",
+                    "feedback": "Recorded observation",
                 },
             ).raise_for_status()
             page.reload()
             page.get_by_text("이전 작업 기록", exact=False).click()
-            page.locator("article.note").filter(has_text="저장된 관찰").get_by_text(
-                "수정"
-            ).click()
-            page.get_by_label("다음 도구 선택 기준").fill("재사용할 선택 근거")
+            page.locator("article.note").filter(
+                has_text="Recorded observation"
+            ).get_by_text("수정").click()
+            page.get_by_label("다음 도구 선택 기준").fill("Use on isolated copies")
             click("button", "저장")
-            page.get_by_text("재사용할 선택 근거", exact=True).wait_for()
+            page.get_by_text("Use on isolated copies", exact=True).wait_for()
             page.get_by_text("관찰 원문", exact=True).click()
             page.locator("article.note details[open]").get_by_text(
-                "저장된 관찰", exact=True
+                "Recorded observation", exact=True
             ).wait_for()
             click("link", "개요")
             page.get_by_role("textbox", name="작업 목적").fill(
-                "python으로 브라우저 검증"
+                "Use python for browser QA"
             )
             click("button", "추천받기")
             page.locator(".result").get_by_text("python", exact=True).wait_for()
-            assert "검증은 headless로 실행" in page.locator(".result").inner_text()
+            assert "Run QA headless" in page.locator(".result").inner_text()
             page.route(
                 "**/api/recommend",
                 lambda route: route.fulfill(
@@ -104,12 +107,12 @@ def test_dashboard_roundtrip_and_narrow_layout(dashboard):
             assert page.locator(".result").count() == 0
             assert (
                 page.get_by_role("textbox", name="작업 목적").input_value()
-                == "python으로 브라우저 검증"
+                == "Use python for browser QA"
             )
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             click("link", "세션")
             page.get_by_role(
-                "button", name="python으로 브라우저 검증", exact=False
+                "button", name="Use python for browser QA", exact=False
             ).click()
             page.get_by_role("heading", name="작업별 추천").wait_for()
             page.keyboard.press("Escape")

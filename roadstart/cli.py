@@ -17,10 +17,15 @@ def parser():
     )
     cli.add_argument("--version", action="version", version=__version__)
     commands = cli.add_subparsers(dest="command", required=True)
-    for name in ("serve", "status", "catalog", "sessions", "evaluations"):
+    for name in ("serve", "status", "sessions", "evaluations"):
         commands.add_parser(name)
-    sync = commands.add_parser("sync")
-    sync.add_argument("--cwd", default=str(Path.cwd()))
+    catalog = commands.add_parser(
+        "catalog", help="등록 도구 조회 또는 catalog sync로 갱신"
+    )
+    catalog_actions = catalog.add_subparsers(dest="catalog_action")
+    for group in (commands, catalog_actions):
+        sync = group.add_parser("sync", help="현재 프로젝트의 Codex 카탈로그 갱신")
+        sync.add_argument("--cwd", default=str(Path.cwd()))
     add = commands.add_parser("add")
     add.add_argument("kind", choices=["cli"])
     add.add_argument("name")
@@ -28,17 +33,31 @@ def parser():
         commands.add_parser(cmd).add_argument("id")
     edit = commands.add_parser("edit")
     edit.add_argument("id", type=int)
-    edit.add_argument("feedback")
     edit.add_argument(
-        "--guidance", help="비슷한 조건에서 이 도구를 선택하거나 피할 근거"
+        "feedback", help="Observation or translated user feedback in English"
+    )
+    edit.add_argument(
+        "--guidance", help="When to choose or avoid this tool, in English"
     )
     recommend = commands.add_parser("recommend")
-    recommend.add_argument("query")
+    recommend.add_argument("query", help="Task, purpose and constraints in English")
     evaluate = commands.add_parser("evaluate")
     evaluate.add_argument("tool_id")
-    evaluate.add_argument("feedback")
-    evaluate.add_argument("--context", required=True)
-    evaluate.add_argument("--guidance", help="관찰에서 얻은 다음 도구 선택 기준")
+    evaluate.add_argument(
+        "feedback", help="Observation or translated user feedback in English"
+    )
+    evaluate.add_argument(
+        "--context", required=True, help="Stable task context in English"
+    )
+    for command in (evaluate, edit):
+        command.add_argument(
+            "--original",
+            dest="original_feedback",
+            help="Verbatim user feedback in its original language",
+        )
+    evaluate.add_argument(
+        "--guidance", help="When to choose or avoid this tool, in English"
+    )
     evaluate.add_argument("--author", choices=["user", "agent"], default="agent")
     evaluate.add_argument("--scope", choices=["task", "preference"], default="task")
     for command in (recommend, evaluate):
@@ -58,6 +77,8 @@ def parser():
 
 def endpoint(args):
     cmd = args.command
+    if cmd == "catalog" and args.catalog_action == "sync":
+        cmd = "sync"
     reads = {
         "status": "overview",
         "catalog": "catalog",
@@ -85,7 +106,11 @@ def endpoint(args):
             method,
             f"{prefix}/{quote(str(args.id), safe='')}",
             (
-                {"feedback": args.feedback, "guidance": args.guidance}
+                {
+                    "feedback": args.feedback,
+                    "guidance": args.guidance,
+                    "original_feedback": args.original_feedback,
+                }
                 if cmd == "edit"
                 else None
             ),
@@ -118,6 +143,7 @@ def endpoint(args):
         "evaluations",
         {
             **common,
+            "original_feedback": args.original_feedback or "",
             "guidance": args.guidance or "",
             **{
                 k: getattr(args, k)
@@ -128,8 +154,9 @@ def endpoint(args):
 
 
 def main():
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     args = parser().parse_args()
     if args.command == "serve":
         import uvicorn

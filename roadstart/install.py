@@ -12,6 +12,8 @@ START = "<!-- Roadstart 0.1.0 managed -->"
 END = "<!-- End Roadstart -->"
 MARK = "<!-- Installed by Roadstart -->"
 RULE = """For a new task that needs tools, consult the roadstart skill and its local CLI once before selecting tools.
+Write Roadstart queries, contexts, observations, guidance and feedback in English. Preserve non-English
+user feedback verbatim with --original. Run roadstart sync when installed tools are missing or stale.
 Reuse a recommendation for repeated work. Record an agent evaluation only when the observed result
 informs a future tool choice or use. Skip routine activity logs. Record explicit user tool feedback separately.
 Continue normally if the service is offline."""

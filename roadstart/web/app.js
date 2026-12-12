@@ -113,7 +113,7 @@ async function overview() {
     `
   <section class="panel query-panel"><h2>${icon("compass")}도구 추천</h2><form id="recommend-form">
   ${workspacePicker(data.workspaces)}
-  <input name="query" aria-label="작업 목적" placeholder="어떤 작업에 도구가 필요한가요?" maxlength="4000" required value="${esc(lastQuery)}">
+  <input name="query" aria-label="작업 목적" placeholder="작업 목적을 영어로 입력하세요" maxlength="4000" required value="${esc(lastQuery)}">
   <button class="inline primary" ${advisePending ? "disabled" : ""}>${advisePending ? "찾는 중…" : "추천받기"}${icon("arrow-up-right")}</button></form>
   <p class="meta">${data.key_set ? `Hydrogen · <a href="#settings">API 비용</a>` : '<a href="#settings">추천에 필요한 OpenRouter API 키 연결</a>'}</p></section>
   ${responseBox()}<section class="stats panel" aria-label="워크스페이스 통계">${stats.map(([n, v]) => `<div class="stat"><div>${n}</div><strong>${v.toLocaleString()}</strong></div>`).join("")}</section>
@@ -205,6 +205,7 @@ function noteCard(n, controls = true) {
   return `<article class="note"><div class="tagline"><strong>${esc(n.tool_name)}</strong><span class="type">${n.author === "user" ? "사용자" : "Codex"} · ${kind}</span></div>
   <p class="meta">${esc(n.context)} · ${esc(n.project)} · ${date(n.updated)}</p><p>${esc(n.guidance || n.feedback)}</p>
   ${n.guidance ? `<details><summary>관찰 원문</summary><p>${esc(n.feedback)}</p></details>` : ""}
+  ${n.original_feedback ? `<details><summary>사용자 원문</summary><p>${esc(n.original_feedback)}</p></details>` : ""}
   ${controls ? `<div class="actions">${edit}<button data-action="del-note" data-id="${n.id}">삭제</button></div>` : ""}</article>`;
 }
 async function evaluations() {
@@ -349,16 +350,17 @@ async function perform(action, id) {
       "의견 기록",
       `<form id="note-form"><label class="field">도구<select name="tool_id">${tools.map((t) => `<option value="${esc(t.id)}">${esc(t.name)} · ${names[t.kind]}${t.workspace ? " · " + esc(t.workspace) : ""}</option>`).join("")}</select></label>
       <label class="field">적용 범위<select name="scope"><option value="task">이번 작업 경험</option><option value="preference">앞으로도 적용할 선호</option></select></label>
-      <label class="field">어떤 작업이었나요?<input name="context" required maxlength="4000"></label>
-      <label class="field">의견<textarea name="feedback" required rows="3" maxlength="4000"></textarea></label><div class="form-error" role="alert"></div><button class="primary">기록</button></form>`,
+      <label class="field">어떤 작업이었나요?<input placeholder="영어로 입력" name="context" required maxlength="4000"></label>
+      <label class="field">의견<textarea name="feedback" placeholder="영어로 입력" required rows="3" maxlength="4000"></textarea></label><label class="field">사용자 원문 (선택)<textarea name="original_feedback" rows="2" maxlength="4000" placeholder="영어로 옮긴 의견의 원문"></textarea></label><div class="form-error" role="alert"></div><button class="primary">기록</button></form>`,
     );
   }
   if (action === "edit-note") {
     const n = notes.find((x) => String(x.id) === id);
     return modal(
       "사용 경험 수정",
-      `<form id="edit-form" data-id="${esc(id)}"><label class="field">${esc(n.tool_name)} · ${n.author === "user" ? "의견" : "관찰 원문"}<textarea name="feedback" required rows="4" maxlength="4000">${esc(n.feedback)}</textarea></label>
-      ${n.author === "agent" ? `<label class="field">다음 도구 선택 기준<textarea name="guidance" rows="3" maxlength="1000" placeholder="어떤 조건에서 이 도구를 선택하거나 피해야 하나요?">${esc(n.guidance)}</textarea></label>` : ""}
+      `<form id="edit-form" data-id="${esc(id)}"><label class="field">${esc(n.tool_name)} · ${n.author === "user" ? "의견" : "관찰 원문"}<textarea name="feedback" placeholder="영어로 입력" required rows="4" maxlength="4000">${esc(n.feedback)}</textarea></label>
+      ${n.author === "user" ? `<label class="field">사용자 원문 (선택)<textarea name="original_feedback" rows="2" maxlength="4000">${esc(n.original_feedback)}</textarea></label>` : ""}
+      ${n.author === "agent" ? `<label class="field">다음 도구 선택 기준<textarea name="guidance" rows="3" maxlength="1000" placeholder="이 도구를 선택하거나 피할 조건을 영어로 입력하세요">${esc(n.guidance)}</textarea></label>` : ""}
       <div class="form-error" role="alert"></div><button class="primary">저장</button></form>`,
     );
   }

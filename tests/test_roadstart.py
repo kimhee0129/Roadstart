@@ -1,6 +1,7 @@
 """Regression tests for the public API, ranking, catalog sync and installer ownership."""
 
 import json
+import sqlite3
 from array import array
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
@@ -10,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from stub_router import StubRouter
 
-from roadstart import catalog, codex, config, install
+from roadstart import catalog, cli, codex, config, install, migrate_english
 from roadstart.api import create_app
 from roadstart.db import Database, now
 from roadstart.router import Router
@@ -65,11 +66,187 @@ def query(cl, text, sid="thread"):
 def test_rank_korean_particle_and_no_forced_fill(database):
     seed(database, "playwright", "unrelated")
     cl = client(database)
-    assert [r["id"] for r in query(cl, "Playwright로 확인")["ranking"]] == [
+    from roadstart.advisor import tokens
+
+    assert tokens("Playwright로 확인") == ["playwright", "확인"]
+    assert [r["id"] for r in query(cl, "Check with Playwright")["ranking"]] == [
         "mcp:playwright"
     ]
-    assert query(cl, "🪻")["ranking"] == []
+    assert (
+        cl.post(
+            "/api/recommend", json={"session_id": "test", "query": "Playwright로 확인"}
+        ).status_code
+        == 400
+    )
     assert query(cl, "nonexistent")["ranking"] == []
+
+
+def test_catalog_sync_alias_and_original_flag():
+    def endpoint(*args):
+        return cli.endpoint(cli.parser().parse_args(args))
+
+    assert endpoint("catalog") == ("GET", "catalog", None)
+    assert (
+        endpoint("catalog", "sync", "--cwd", "project")
+        == endpoint("sync", "--cwd", "project")
+        == ("POST", "catalog/sync", {"cwd": "project"})
+    )
+    _, _, note = endpoint(
+        "evaluate",
+        "cli:git",
+        "Use Git",
+        "--context",
+        "Version control",
+        "--author",
+        "user",
+        "--session",
+        "x",
+        "--original",
+        "Git 써줘",
+    )
+    assert note["original_feedback"] == "Git 써줘"
+
+
+def test_english_writes_preserve_user_source_locally(database):
+    seed(database, "probe")
+    requests = []
+
+    class EnglishRouter(StubRouter):
+        def chat(self, instruction, data, operation):
+            assert "English" in instruction
+            requests.append(data)
+            return super().chat(instruction, data, operation)
+
+    cl = client(database, EnglishRouter)
+    data = {
+        "session_id": "a",
+        "context": "Inspection",
+        "tool_id": "mcp:probe",
+        "feedback": "Use probe",
+    }
+    for field in ("context", "feedback", "guidance", "original_feedback"):
+        assert (
+            cl.post("/api/evaluations", json={**data, field: "Use 한글"}).status_code
+            == 400
+        )
+    assert (
+        cl.post(
+            "/api/recommend", json={"query": "Check 노션", "session_id": "a"}
+        ).status_code
+        == 400
+    )
+    assert not requests and not database.rows("SELECT * FROM sessions")
+    user = {
+        **data,
+        "author": "user",
+        "scope": "preference",
+        "original_feedback": "이 도구로 해줘",
+    }
+    ident = cl.post("/api/evaluations", json=user).raise_for_status().json()["id"]
+    path = f"/api/evaluations/{ident}"
+    assert cl.patch(path, json={"feedback": "다른 도구"}).status_code == 400
+    cl.patch(path, json={"feedback": "Please use probe"}).raise_for_status()
+    assert (
+        cl.get("/api/evaluations").json()[0]["original_feedback"]
+        == user["original_feedback"]
+    )
+    answer = query(cl, "probe", "another")
+    assert answer["ranking"][0]["preferences"][0]["feedback"] == "Please use probe"
+    assert user["original_feedback"] not in json.dumps(
+        [requests, answer], ensure_ascii=False
+    )
+
+
+def test_non_english_reason_does_not_overwrite_existing_result(database):
+    seed(database, "probe")
+    query(client(database), "probe")
+    before = database.rows("SELECT * FROM recommendations")
+
+    class BadRouter(StubRouter):
+        def chat(self, *args):
+            return {"ranking": [{"id": "mcp:probe", "reason": "probe 추천"}]}
+
+    cl = client(database, BadRouter)
+    assert (
+        cl.post(
+            "/api/recommend", json={"query": "probe", "session_id": "thread"}
+        ).status_code
+        == 502
+    )
+    assert database.rows("SELECT * FROM recommendations") == before
+
+
+def test_offline_english_migration_is_atomic_and_preserves_identity(database):
+    tool = codex.item("skill", "user/probe", "probe", "도구 설명", {})
+    stamp = now()
+    entry = {
+        "id": tool["id"],
+        "name": "probe",
+        "reason": "분석 가능",
+        "preferences": [{"context": "조사", "feedback": "이걸 써줘"}],
+    }
+    with database.connect() as db:
+        catalog.put(db, tool, stamp)
+        db.execute("INSERT INTO sessions VALUES ('old','A',?)", (stamp,))
+        db.execute(
+            "INSERT INTO recommendations VALUES ('old','요청','요청',?,'openrouter',?)",
+            (json.dumps([entry]), stamp),
+        )
+        db.execute(
+            "INSERT INTO recommendations VALUES ('old','check','Check','[]','openrouter',?)",
+            (stamp,),
+        )
+        db.execute(
+            """INSERT INTO evaluations(session_id,tool_id,context,author,scope,feedback,updated)
+                   VALUES ('old',?,'조사','user','preference','이걸 써줘',?)""",
+            (tool["id"], stamp),
+        )
+        assert len(migrate_english.convert(db)) == 5
+    translations = {
+        "분석 가능": "Can analyze",
+        "조사": "Research",
+        "이걸 써줘": "Use this",
+        "요청": "Check",
+    }
+    with pytest.raises(sqlite3.IntegrityError):
+        migrate_english.migrate(database, translations)
+    translations["요청"] = "Inspect files"
+    with pytest.raises(ValueError, match="Missing translation"):
+        migrate_english.migrate(database, translations)
+    assert database.rows("SELECT query FROM recommendations WHERE query_key='요청'")
+    assert (
+        database.rows("SELECT feedback FROM evaluations")[0]["feedback"] == "이걸 써줘"
+    )
+    translations["도구 설명"] = "Description of the tool"
+    backup = migrate_english.migrate(database, translations)
+    assert backup.is_file()
+    assert migrate_english.migrate(database, translations) is None
+    r = database.rows("SELECT * FROM recommendations WHERE query_key='inspect files'")[
+        0
+    ]
+    assert (
+        r["updated"] == stamp
+        and json.loads(r["ranking"])[0]["preferences"][0]["feedback"] == "Use this"
+    )
+    note = database.rows("SELECT * FROM evaluations")[0]
+    assert (note["original_feedback"], note["feedback"], note["updated"]) == (
+        "이걸 써줘",
+        "Use this",
+        stamp,
+    )
+    with database.connect() as db:
+        catalog.put(db, tool, now())
+        assert (
+            db.execute(
+                "SELECT count(*) FROM documents WHERE documents MATCH 'description'"
+            ).fetchone()[0]
+            == 1
+        )
+        catalog.put(db, {**tool, "description": "New upstream content"}, now())
+        assert (
+            db.execute("SELECT description FROM tools").fetchone()[0]
+            == "New upstream content"
+        )
 
 
 def test_repo_skill_refresh_and_recommendation_scope(database, tmp_path, monkeypatch):

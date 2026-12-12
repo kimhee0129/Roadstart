@@ -1,4 +1,5 @@
 from .db import now, touch_session
+from .language import require_english
 
 
 def can_evaluate(tool_id):
@@ -17,6 +18,16 @@ def require_evaluable(tool_id):
         raise ValueError("Roadstart 자체는 평가 대상으로 지정할 수 없습니다.")
 
 
+def validate_feedback(author, feedback, guidance, original_feedback):
+    require_english(feedback, "feedback")
+    if guidance:
+        require_english(guidance, "guidance")
+    if original_feedback and author != "user":
+        raise ValueError("사용자 의견만 원문을 별도로 보관할 수 있습니다.")
+    if author == "user" and guidance:
+        raise ValueError("사용자 의견에는 선택 기준을 추가하지 마세요.")
+
+
 def evaluate(
     database,
     *,
@@ -28,12 +39,13 @@ def evaluate(
     scope,
     feedback,
     guidance="",
+    original_feedback="",
 ):
     require_evaluable(tool_id)
+    require_english(context, "context")
+    validate_feedback(author, feedback, guidance, original_feedback)
     if scope == "preference" and author != "user":
         raise ValueError("지속 선호는 사용자가 직접 표현한 의견에만 적용합니다.")
-    if author == "user" and guidance:
-        raise ValueError("사용자 의견은 원문으로 기록해 주세요.")
     stamp = now()
     context = " ".join(context.split())
     with database.connect() as db:
@@ -42,9 +54,11 @@ def evaluate(
         touch_session(db, session_id, project, stamp)
         row = db.execute(
             """
-            INSERT INTO evaluations(session_id,tool_id,context,author,scope,feedback,updated,guidance)
-            VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(session_id,tool_id,context,author,scope)
+            INSERT INTO evaluations(session_id,tool_id,context,author,scope,feedback,updated,guidance,original_feedback)
+            VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(session_id,tool_id,context,author,scope)
             DO UPDATE SET feedback=excluded.feedback,updated=excluded.updated,
+                original_feedback=CASE WHEN excluded.original_feedback='' AND excluded.feedback=evaluations.feedback
+                    THEN evaluations.original_feedback ELSE excluded.original_feedback END,
                 guidance=CASE WHEN excluded.guidance='' AND excluded.feedback=evaluations.feedback
                     THEN evaluations.guidance ELSE excluded.guidance END RETURNING id
         """,
@@ -57,6 +71,7 @@ def evaluate(
                 feedback.strip(),
                 stamp,
                 guidance.strip(),
+                original_feedback,
             ),
         ).fetchone()
     return {"id": row[0]}
@@ -86,7 +101,9 @@ def experiences(database, session_id=None):
     return rows
 
 
-def change_experience(database, ident, feedback=None, guidance=None):
+def change_experience(
+    database, ident, feedback=None, guidance=None, original_feedback=None
+):
     stamp = now()
     with database.connect() as db:
         db.execute("BEGIN IMMEDIATE")
@@ -100,12 +117,12 @@ def change_experience(database, ident, feedback=None, guidance=None):
             db.execute("DELETE FROM evaluations WHERE id=?", (ident,))
         else:
             require_evaluable(row["tool_id"])
-            if row["author"] == "user" and guidance:
-                raise ValueError("사용자 의견은 원문으로 기록해 주세요.")
+            validate_feedback(row["author"], feedback, guidance, original_feedback)
             if guidance is None:
                 guidance = row["guidance"] if row["feedback"] == feedback else ""
             db.execute(
-                "UPDATE evaluations SET feedback=?,guidance=?,updated=? WHERE id=?",
-                (feedback, guidance, stamp, ident),
+                """UPDATE evaluations SET feedback=?,guidance=?,updated=?,
+                   original_feedback=coalesce(?,original_feedback) WHERE id=?""",
+                (feedback, guidance, stamp, original_feedback, ident),
             )
         db.execute("UPDATE sessions SET updated=? WHERE id=?", (stamp, row[0]))

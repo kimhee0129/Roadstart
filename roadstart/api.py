@@ -41,6 +41,7 @@ class Feedback(SessionInput):
     tool_id: Short
     context: Text
     feedback: Text
+    original_feedback: Annotated[str, StringConstraints(max_length=4000)] = ""
     guidance: Annotated[
         str, StringConstraints(strip_whitespace=True, max_length=1000)
     ] = ""
@@ -50,6 +51,7 @@ class Feedback(SessionInput):
 
 class Edit(Input):
     feedback: Text
+    original_feedback: Annotated[str, StringConstraints(max_length=4000)] | None = None
     guidance: (
         Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] | None
     ) = None
@@ -214,7 +216,7 @@ def create_app(database=None, router_factory=Router):
 
     @app.patch("/api/evaluations/{ident}")
     def edit(ident: int, payload: Edit):
-        history.change_experience(database, ident, payload.feedback, payload.guidance)
+        history.change_experience(database, ident, **payload.model_dump())
         return {"updated": True}
 
     @app.delete("/api/evaluations/{ident}")

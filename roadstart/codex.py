@@ -155,7 +155,8 @@ def skills(call, cwd, keep_prefixes, keep_paths):
     for entry in entries:
         keep_paths.update(e["path"] for e in entry.get("errors", []) if e.get("path"))
         notes.extend(
-            f"Skill: {e.get('message', '읽기 실패')}" for e in entry.get("errors", [])
+            f"Skill {e.get('path') or '(unknown)'}: {e.get('message', '읽기 실패')}"
+            for e in entry.get("errors", [])
         )
         for skill in entry["skills"]:
             if not skill.get("enabled", True):

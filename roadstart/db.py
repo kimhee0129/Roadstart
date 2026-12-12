@@ -22,6 +22,10 @@ CREATE TABLE IF NOT EXISTS tools (
     search_text TEXT NOT NULL, updated TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS tool_kind ON tools(kind);
+CREATE TABLE IF NOT EXISTS catalog_translations (
+    tool_id TEXT PRIMARY KEY REFERENCES tools(id) ON DELETE CASCADE,
+    source_hash TEXT NOT NULL, description TEXT NOT NULL
+);
 CREATE VIRTUAL TABLE IF NOT EXISTS documents USING fts5(
     tool_id UNINDEXED, name, body, tokenize='unicode61'
 );
@@ -70,6 +74,12 @@ class Database:
             }:
                 db.execute(
                     "ALTER TABLE evaluations ADD COLUMN guidance TEXT NOT NULL DEFAULT ''"
+                )
+            if "original_feedback" not in {
+                r["name"] for r in db.execute("PRAGMA table_info(evaluations)")
+            }:
+                db.execute(
+                    "ALTER TABLE evaluations ADD COLUMN original_feedback TEXT NOT NULL DEFAULT ''"
                 )
 
     @contextmanager

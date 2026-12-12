@@ -15,21 +15,43 @@ Windows PowerShell, Python 3.11 이상, Windows용 Codex가 필요합니다. 저
 
 ```powershell
 roadstart sync                  # 현재 프로젝트의 Codex 카탈로그 갱신
+roadstart catalog sync          # sync와 동일
+roadstart catalog               # 등록 도구 조회
 roadstart add cli rg
-roadstart recommend "설정 파일에서 정확한 문자열 검색"
-roadstart evaluate "cli:rg" "기본 검색에서 빠진 숨김 설정을 --hidden으로 찾았다" --context "숨김 설정 검색" --guidance "점으로 시작하는 설정 폴더까지 조사할 때는 rg에 --hidden을 추가한다."
-roadstart evaluate "cli:rg" "앞으로 이런 검색은 rg를 우선해 줘" --context "정확한 문자열 검색" --author user --scope preference
+roadstart recommend "Find an exact string in configuration files"
+roadstart evaluate "cli:rg" "The default search missed hidden config files that --hidden found." --context "Search hidden configuration" --guidance "Use rg --hidden to include dot directories."
+roadstart evaluate "cli:rg" "Prefer rg for searches like this." --context "Exact string search" --author user --scope preference --original "앞으로 이런 검색은 rg를 우선해 줘"
 roadstart sessions
 roadstart settings --set-key    # 숨김 입력
 ```
 
 Codex 밖에서 추천과 평가를 호출할 때는 `--session <이름>`을 추가하세요. Codex 안에서는 실제 채팅 ID를 사용합니다. `roadstart --help`에서 카탈로그 상세, 삭제, 세션 조회, 경험 수정 및 삭제 명령을 확인할 수 있습니다.
 
-프로젝트 전용 스킬은 해당 프로젝트에서 `roadstart sync`로 가져옵니다. CLI는 현재 작업 폴더에 맞는 스킬을 추천합니다. 해당 스킬이 등록되면 대시보드의 추천 입력란에서도 프로젝트를 선택할 수 있습니다.
+프로젝트 전용 스킬은 해당 프로젝트에서 `roadstart sync`로 가져옵니다. 다른 폴더는 `roadstart sync --cwd "C:\Projects\Example"`로 지정할 수 있습니다. Codex는 사용자가 갱신을 요청하거나 도구가 설치·업데이트됐을 때, 필요한 도구가 누락됐거나 등록 경로가 오래됐을 때 직접 갱신할 수 있습니다. CLI는 현재 작업 폴더에 맞는 스킬을 추천합니다. 해당 스킬이 등록되면 대시보드의 추천 입력란에서도 프로젝트를 선택할 수 있습니다.
+
+## 기록 언어와 기존 데이터 이전
+
+추천 요청과 사유, 작업 맥락, 관찰, 선택 기준, 사용자 의견, 새 CLI 요약은 영어로 작성합니다. Codex는 사용자와 대화할 때 원래 언어를 유지하고 Roadstart 호출에만 영어를 사용합니다. 도구명은 Notion, OpenPencil 등 공식 표기를 사용합니다. CLI와 대시보드는 한글 등 비라틴 문자가 섞인 본문을 거절합니다. 이 검사는 라틴 문자로 쓴 언어 간 차이를 구분하지 않습니다.
+
+영어가 아닌 사용자 의견은 의미를 그대로 영어로 옮기고 `--original` 또는 대시보드의 사용자 원문 칸에 실제 발언을 보관합니다. 원문은 로컬에서 확인할 수 있으며 추천과 임베딩에는 영어 기록만 사용합니다. 사용자 의견에 선택 기준을 덧붙이지 않습니다. 도구 ID, 경로, 프로젝트명과 공급자의 원본 명세는 바꾸지 않습니다.
+
+기존 설치의 기록은 로컬 JSON 번역표로 이전할 수 있습니다. 저장소 루트에서 개발 환경으로 실행합니다. 먼저 아래 명령으로 번역이 필요한 문구를 내보냅니다.
+
+```powershell
+.\.venv\Scripts\python -m roadstart.migrate_english --export "$env:LOCALAPPDATA\Roadstart\translations.json"
+```
+
+파일의 키는 유지하고 값만 검토한 영어 번역으로 채운 뒤 적용합니다. 이 파일에는 개인 작업 기록이 포함될 수 있습니다. 번역 과정에서 Roadstart가 외부 API를 호출하지 않습니다.
+
+```powershell
+.\.venv\Scripts\python -m roadstart.migrate_english --apply "$env:LOCALAPPDATA\Roadstart\translations.json"
+```
+
+적용 전 데이터 폴더의 `backups`에 SQLite 백업을 만들고 무결성을 검사합니다. 번역 누락이나 고유 키 충돌이 있으면 변경을 취소합니다. 기존 순위와 시각, 사용자 원문, 과금 기록을 보존하고 검색 색인을 갱신합니다. 동기화로 가져온 설명의 번역은 원래 설명이 동일한 동안만 재사용합니다.
 
 ## 추천과 기록
 
-- 사용자가 갱신할 때 설치된 Codex app-server의 등록 정보를 조회합니다. MCP는 함수와 입력 스키마, CLI는 도움말과 하위 명령을 보관합니다. 자동 PATH 스캔과 외부 도구 탐색은 하지 않습니다.
+- 카탈로그 갱신 시 설치된 Codex app-server의 등록 정보를 조회합니다. MCP는 함수와 입력 스키마, CLI는 도움말과 하위 명령을 보관합니다. 자동 PATH 스캔과 외부 도구 탐색은 하지 않습니다.
 - 도구 이름과 명세·사용 경험에서 후보를 찾고 Gemini Hydrogen이 추천 순위와 이유를 결정합니다. HTTP 429 또는 503은 제공자가 지정한 대기 시간을 반영해 최대 두 번 다시 요청합니다. 지정한 대기가 60초를 넘으면 바로 재시도 가능 시간을 알립니다. 시간 초과는 한 번 재시도합니다. 최종 실패는 CLI와 대시보드에 오류로 표시되며 기존 성공 기록을 보존합니다.
 - 새 설치는 Hydrogen만 호출합니다. 설정에 검색용 임베딩 모델을 지정하면 해당 모델의 벡터를 후보 검색에 사용하며, 값을 비우면 외부 임베딩 호출을 중단합니다. 저장된 색인은 같은 모델을 다시 선택할 때 재사용합니다.
 - 설정에서 모델별 비용을 USD로 확인할 수 있습니다. 호출별 OpenRouter 크레딧에 개인 공급자 키(BYOK)로 처리된 경우의 공급자 사용액을 더합니다. 영수증이 불완전한 과거 호출이나 응답이 끊긴 요청은 미확인으로 표시합니다. 키 전체 사용액은 OpenRouter가 보고한 누적 크레딧과 BYOK 추정액으로, 같은 키를 사용하는 다른 앱의 사용도 포함할 수 있습니다.
