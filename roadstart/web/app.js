@@ -198,19 +198,26 @@ async function sessionsPage() {
   );
 }
 function noteCard(n, controls = true) {
-  return `<article class="note"><div class="tagline"><strong>${esc(n.tool_name)}</strong><span class="type">${n.author === "user" ? "사용자" : "Codex"} · ${n.scope === "preference" ? "지속 선호" : "작업 경험"}</span></div>
-  <p class="meta">${esc(n.context)} · ${esc(n.project)} · ${date(n.updated)}</p><p>${esc(n.feedback)}</p>
-  ${controls ? `<div class="actions"><button data-action="edit-note" data-id="${n.id}">수정</button><button data-action="del-note" data-id="${n.id}">삭제</button></div>` : ""}</article>`;
+  const kind = n.guidance ? "선택 기준" : n.scope === "preference" ? "지속 선호" : "작업 기록";
+  const edit = controls && n.can_evaluate ? `<button data-action="edit-note" data-id="${n.id}">수정</button>` : "";
+  return `<article class="note"><div class="tagline"><strong>${esc(n.tool_name)}</strong><span class="type">${n.author === "user" ? "사용자" : "Codex"} · ${kind}</span></div>
+  <p class="meta">${esc(n.context)} · ${esc(n.project)} · ${date(n.updated)}</p><p>${esc(n.guidance || n.feedback)}</p>
+  ${n.guidance ? `<details><summary>관찰 원문</summary><p>${esc(n.feedback)}</p></details>` : ""}
+  ${controls ? `<div class="actions">${edit}<button data-action="del-note" data-id="${n.id}">삭제</button></div>` : ""}</article>`;
 }
 async function evaluations() {
   notes = await api("evaluations");
+  const activeLesson = (n) => n.can_evaluate && (n.guidance || n.scope === "preference");
+  const lessons = notes.filter(activeLesson);
+  const records = notes.filter((n) => !activeLesson(n));
   return (
     head(
       "사용 경험",
-      "작업별 평가와 다음 작업에도 적용할 사용자 선호를 관리하세요.",
+      "다음 도구 선택에 반영하는 근거와 사용자 선호를 확인하세요.",
       button("new-note", "의견 기록", "plus", true),
     ) +
-    `<section class="panel block">${notes.map((n) => noteCard(n)).join("") || empty("도구를 사용한 경험을 기록하면 다음 추천에 참고해요.")}</section>`
+    `<section class="panel block">${lessons.map((n) => noteCard(n)).join("") || empty("아직 기록된 선택 기준이나 지속 선호가 없어요.")}</section>
+    ${records.length ? `<details class="panel block spacer"><summary>이전 작업 기록 · ${records.length}건</summary>${records.map((n) => noteCard(n)).join("")}</details>` : ""}`
   );
 }
 async function settingsPage() {
@@ -325,7 +332,7 @@ async function perform(action, id) {
     <p class="meta">이 PC의 PATH에서 실행 파일을 찾아 도움말과 하위 명령을 등록해요.</p><div class="form-error" role="alert"></div><button class="primary spacer">등록</button></form>`,
     );
   if (action === "new-note") {
-    const tools = await api("catalog");
+    const tools = (await api("catalog")).filter((tool) => tool.can_evaluate);
     if (!tools.length)
       return modal(
         "의견 기록",
@@ -345,7 +352,9 @@ async function perform(action, id) {
     const n = notes.find((x) => String(x.id) === id);
     return modal(
       "사용 경험 수정",
-      `<form id="edit-form" data-id="${esc(id)}"><label class="field">${esc(n.tool_name)}<textarea name="feedback" required rows="4" maxlength="4000">${esc(n.feedback)}</textarea></label><div class="form-error" role="alert"></div><button class="primary">저장</button></form>`,
+      `<form id="edit-form" data-id="${esc(id)}"><label class="field">${esc(n.tool_name)} · ${n.author === "user" ? "의견" : "관찰 원문"}<textarea name="feedback" required rows="4" maxlength="4000">${esc(n.feedback)}</textarea></label>
+      ${n.author === "agent" ? `<label class="field">다음 도구 선택 기준<textarea name="guidance" rows="3" maxlength="1000" placeholder="어떤 조건에서 이 도구를 선택하거나 피해야 하나요?">${esc(n.guidance)}</textarea></label>` : ""}
+      <div class="form-error" role="alert"></div><button class="primary">저장</button></form>`,
     );
   }
   if (action === "del-note")

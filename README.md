@@ -17,7 +17,7 @@ Windows PowerShell, Python 3.11 이상, Windows용 Codex가 필요합니다. 저
 roadstart sync                  # 현재 프로젝트의 Codex 카탈로그 갱신
 roadstart add cli rg
 roadstart recommend "설정 파일에서 정확한 문자열 검색"
-roadstart evaluate "cli:rg" "파일 경로와 줄 번호를 바로 찾았다" --context "정확한 문자열 검색"
+roadstart evaluate "cli:rg" "기본 검색에서 빠진 숨김 설정을 --hidden으로 찾았다" --context "숨김 설정 검색" --guidance "점으로 시작하는 설정 폴더까지 조사할 때는 rg에 --hidden을 추가한다."
 roadstart evaluate "cli:rg" "앞으로 이런 검색은 rg를 우선해 줘" --context "정확한 문자열 검색" --author user --scope preference
 roadstart sessions
 roadstart settings --set-key    # 숨김 입력
@@ -32,7 +32,7 @@ Codex 밖에서 추천과 평가를 호출할 때는 `--session <이름>`을 추
 - 사용자가 갱신할 때 설치된 Codex app-server의 등록 정보를 조회합니다. MCP는 함수와 입력 스키마, CLI는 도움말과 하위 명령을 보관합니다. 자동 PATH 스캔과 외부 도구 탐색은 하지 않습니다.
 - OpenRouter를 설정하면 도구 명세·사용 경험의 임베딩을 SQLite에 캐시합니다. 이름 일치, FTS5 BM25, 벡터 검색의 후보를 RRF로 합치고 LLM이 작업에 맞는 도구와 이유를 선택합니다. 첫 추천이나 임베딩 모델 변경 직후에는 색인을 만드는 시간이 필요합니다. 키가 없거나 모델 호출이 실패하면 응답과 화면에 **로컬 검색**으로 표시합니다.
 - 작업, 후보 도구의 명세와 관련 평가를 OpenRouter로 전송합니다. 대화 원문을 수집하지 않습니다. 모델별 호출·토큰·제공된 비용은 대시보드 설정에서 확인합니다.
-- 같은 채팅과 작업의 추천은 최종본 하나로 갱신합니다. 도구별 평가는 채팅·도구·작업 맥락·작성자·범위가 같으면 교체합니다. Codex는 턴을 마치기 전 스킬의 `evaluate` 명령으로 실제 사용한 도구의 경험을 기록합니다. 사용자가 직접 표현한 지속 선호는 다음 채팅의 관련 추천에도 전달합니다.
+- 같은 채팅과 작업의 추천은 최종본 하나로 갱신합니다. 도구별 평가는 채팅·도구·작업 맥락·작성자·범위가 같으면 교체합니다. Codex는 관찰 결과에서 다음에 도구를 선택하거나 피할 구체적인 근거를 얻었을 때만 평가를 남깁니다. `--guidance`에 쓴 선택 기준이 추천과 벡터 검색에 반영됩니다. 기존 작업 기록에는 대시보드에서 근거를 추가할 수 있습니다. 사용자의 작업 의견은 해당 채팅에, 지속 선호는 다음 채팅의 관련 추천에도 적용합니다.
 - 데이터와 실행 환경은 기본적으로 `%LOCALAPPDATA%\Roadstart`에 저장합니다. API 키는 Windows 자격 증명 관리자에 저장하며, 서버 환경 변수 `OPENROUTER_API_KEY`가 우선합니다. 로컬 서버는 루프백 주소에서만 수신합니다.
 
 ## 종료와 제거

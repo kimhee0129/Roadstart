@@ -60,6 +60,13 @@ class Database:
         with self.connect() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(SCHEMA)
+            db.execute("BEGIN IMMEDIATE")
+            if "guidance" not in {
+                r["name"] for r in db.execute("PRAGMA table_info(evaluations)")
+            }:
+                db.execute(
+                    "ALTER TABLE evaluations ADD COLUMN guidance TEXT NOT NULL DEFAULT ''"
+                )
 
     @contextmanager
     def connect(self):

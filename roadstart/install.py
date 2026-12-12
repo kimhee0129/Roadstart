@@ -12,8 +12,9 @@ START = "<!-- Roadstart 0.1.0 managed -->"
 END = "<!-- End Roadstart -->"
 MARK = "<!-- Installed by Roadstart -->"
 RULE = """For a new task that needs tools, consult the roadstart skill and its local CLI once before selecting tools.
-Reuse a recommendation for repeated work. Before finishing a turn that used registered tools, use that skill
-to record a brief experience and any explicit user tool feedback. Continue normally if the service is offline."""
+Reuse a recommendation for repeated work. Record an agent evaluation only when the observed result
+informs a future tool choice or use. Skip routine activity logs. Record explicit user tool feedback separately.
+Continue normally if the service is offline."""
 BLOCK = re.compile(
     r"(?:\r?\n){0,2}" + re.escape(START) + r".*?" + re.escape(END) + r"(?:\r?\n)?",
     re.DOTALL,

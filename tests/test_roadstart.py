@@ -202,6 +202,45 @@ def test_turn_final_and_source_scope(database):
     assert cl.delete(f"/api/evaluations/{ident}").status_code == 404
 
 
+def test_roadstart_evaluations_are_read_only_and_excluded_from_advice(database):
+    cl = client(database)
+    with database.connect() as db:
+        for kind, ident in (("skill", "user/roadstart"), ("cli", "roadstart.exe")):
+            catalog.put(db, codex.item(kind, ident, "roadstart", "advisor", {}), now())
+    base = {"session_id": "blocked", "context": "test", "feedback": "feedback"}
+    for tool in cl.get("/api/catalog").json():
+        assert tool["can_evaluate"] is False
+        for author in ("user", "agent"):
+            response = cl.post(
+                "/api/evaluations",
+                json={**base, "tool_id": tool["id"], "author": author},
+            )
+            assert (
+                response.status_code == 400 and "Roadstart" in response.json()["detail"]
+            )
+    assert cl.get("/api/sessions").json() == []
+
+    # Simulate a user preference recorded by an older installation.
+    with database.connect() as db:
+        db.execute("INSERT INTO sessions VALUES ('legacy', 'Test', ?)", (now(),))
+        ident = db.execute(
+            """INSERT INTO evaluations(session_id,tool_id,context,author,scope,feedback,updated)
+               VALUES ('legacy','skill:user/roadstart','uniquelegacyword','user','preference','historical',?)
+               RETURNING id""",
+            (now(),),
+        ).fetchone()[0]
+    path = f"/api/evaluations/{ident}"
+    assert cl.patch(path, json={"feedback": "modified"}).status_code == 400
+    assert query(cl, "uniquelegacyword")["ranking"] == []
+    note = cl.get("/api/evaluations").json()[0]
+    assert note["feedback"] == "historical" and note["can_evaluate"] is False
+    cl.delete(path).raise_for_status()
+    seed(database, "roadstart-helper")
+    cl.post(
+        "/api/evaluations", json={**base, "tool_id": "mcp:roadstart-helper"}
+    ).raise_for_status()
+
+
 def test_refresh_preserves_cli_and_last_good_schema(database, monkeypatch):
     cl = client(database)
     monkeypatch.setattr(catalog.shutil, "which", lambda n: "demo.exe")
@@ -344,6 +383,35 @@ def test_remote_failure_falls_back_and_reports(database):
         and "401" in result["warning"]
         and len(result["ranking"]) == 1
     )
+
+
+def test_only_lesson_and_scoped_user_feedback_feed_recommendations(database):
+    seed(database, "probe")
+    cl = client(database)
+    note = {
+        "session_id": "first",
+        "tool_id": "mcp:probe",
+        "context": "inspection",
+        "feedback": "incidental",
+    }
+    ident = cl.post("/api/evaluations", json=note).raise_for_status().json()["id"]
+    assert query(cl, "incidental", "later")["ranking"] == []
+    cl.patch(
+        f"/api/evaluations/{ident}",
+        json={"feedback": "incidental", "guidance": "transcription requires a decoder"},
+    ).raise_for_status()
+    assert query(cl, "decoder", "later")["ranking"][0]["id"] == "mcp:probe"
+    assert query(cl, "incidental", "later")["ranking"] == []
+    cl.post(
+        "/api/evaluations", json={**note, "author": "user", "feedback": "portrait"}
+    ).raise_for_status()
+    assert query(cl, "portrait", "first")["ranking"]
+    assert query(cl, "portrait", "later")["ranking"] == []
+    cl.patch(
+        f"/api/evaluations/{ident}", json={"feedback": "different evidence"}
+    ).raise_for_status()
+    assert query(cl, "decoder", "later")["ranking"] == []
+    assert len(cl.get("/api/evaluations").json()) == 2
 
 
 def test_local_api_write_boundary_and_key_redaction(database, monkeypatch):

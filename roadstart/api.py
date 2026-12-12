@@ -41,12 +41,18 @@ class Feedback(SessionInput):
     tool_id: Short
     context: Text
     feedback: Text
+    guidance: Annotated[
+        str, StringConstraints(strip_whitespace=True, max_length=1000)
+    ] = ""
     author: Literal["agent", "user"] = "agent"
     scope: Literal["task", "preference"] = "task"
 
 
 class Edit(Input):
     feedback: Text
+    guidance: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] | None
+    ) = None
 
 
 class Register(Input):
@@ -145,6 +151,7 @@ def create_app(database=None, router_factory=Router):
             return [
                 {
                     **row,
+                    "can_evaluate": history.can_evaluate(row["id"]),
                     "workspace": str(roots[row["id"]])
                     if roots.get(row["id"])
                     else None,
@@ -205,7 +212,7 @@ def create_app(database=None, router_factory=Router):
 
     @app.patch("/api/evaluations/{ident}")
     def edit(ident: int, payload: Edit):
-        history.change_experience(database, ident, payload.feedback)
+        history.change_experience(database, ident, payload.feedback, payload.guidance)
         return {"updated": True}
 
     @app.delete("/api/evaluations/{ident}")

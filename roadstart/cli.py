@@ -29,12 +29,16 @@ def parser():
     edit = commands.add_parser("edit")
     edit.add_argument("id", type=int)
     edit.add_argument("feedback")
+    edit.add_argument(
+        "--guidance", help="비슷한 조건에서 이 도구를 선택하거나 피할 근거"
+    )
     recommend = commands.add_parser("recommend")
     recommend.add_argument("query")
     evaluate = commands.add_parser("evaluate")
     evaluate.add_argument("tool_id")
     evaluate.add_argument("feedback")
     evaluate.add_argument("--context", required=True)
+    evaluate.add_argument("--guidance", help="관찰에서 얻은 다음 도구 선택 기준")
     evaluate.add_argument("--author", choices=["user", "agent"], default="agent")
     evaluate.add_argument("--scope", choices=["task", "preference"], default="task")
     for command in (recommend, evaluate):
@@ -80,7 +84,11 @@ def endpoint(args):
         return (
             method,
             f"{prefix}/{quote(str(args.id), safe='')}",
-            {"feedback": args.feedback} if cmd == "edit" else None,
+            (
+                {"feedback": args.feedback, "guidance": args.guidance}
+                if cmd == "edit"
+                else None
+            ),
         )
     if cmd == "settings":
         data = {
@@ -110,6 +118,7 @@ def endpoint(args):
         "evaluations",
         {
             **common,
+            "guidance": args.guidance or "",
             **{
                 k: getattr(args, k)
                 for k in ("tool_id", "feedback", "context", "author", "scope")

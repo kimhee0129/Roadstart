@@ -4,6 +4,7 @@ import socket
 import threading
 import time
 
+import httpx
 import pytest
 import uvicorn
 
@@ -62,6 +63,28 @@ def test_dashboard_roundtrip_and_narrow_layout(dashboard):
             page.get_by_label("의견", exact=True).fill("검증은 headless로 실행")
             click("button", "기록")
             page.get_by_text("검증은 headless로 실행", exact=True).wait_for()
+            httpx.post(
+                dashboard + "/api/evaluations",
+                headers={"X-Roadstart": "1"},
+                json={
+                    "session_id": "prior",
+                    "tool_id": "cli:python",
+                    "context": "로컬 점검",
+                    "feedback": "저장된 관찰",
+                },
+            ).raise_for_status()
+            page.reload()
+            page.get_by_text("이전 작업 기록", exact=False).click()
+            page.locator("article.note").filter(has_text="저장된 관찰").get_by_text(
+                "수정"
+            ).click()
+            page.get_by_label("다음 도구 선택 기준").fill("재사용할 선택 근거")
+            click("button", "저장")
+            page.get_by_text("재사용할 선택 근거", exact=True).wait_for()
+            page.get_by_text("관찰 원문", exact=True).click()
+            page.locator("article.note details[open]").get_by_text(
+                "저장된 관찰", exact=True
+            ).wait_for()
             click("link", "개요")
             page.get_by_role("textbox", name="작업 목적").fill(
                 "python으로 브라우저 검증"
@@ -71,7 +94,9 @@ def test_dashboard_roundtrip_and_narrow_layout(dashboard):
             assert "검증은 headless로 실행" in page.locator(".result").inner_text()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             click("link", "세션")
-            page.locator('[data-action="session"]').click()
+            page.get_by_role(
+                "button", name="python으로 브라우저 검증", exact=False
+            ).click()
             page.get_by_role("heading", name="작업별 추천").wait_for()
             page.keyboard.press("Escape")
             assert not errors

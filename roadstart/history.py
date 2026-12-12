@@ -1,11 +1,39 @@
 from .db import now, touch_session
 
 
+def can_evaluate(tool_id):
+    kind, _, name = tool_id.casefold().partition(":")
+    if kind == "skill":
+        name = name.rsplit("/", 1)[-1]
+    elif kind == "cli":
+        name = name.removesuffix(".exe")
+    elif kind == "plugin":
+        name = name.partition("@")[0]
+    return name != "roadstart"
+
+
+def require_evaluable(tool_id):
+    if not can_evaluate(tool_id):
+        raise ValueError("Roadstart 자체는 평가 대상으로 지정할 수 없습니다.")
+
+
 def evaluate(
-    database, *, session_id, project, tool_id, context, author, scope, feedback
+    database,
+    *,
+    session_id,
+    project,
+    tool_id,
+    context,
+    author,
+    scope,
+    feedback,
+    guidance="",
 ):
+    require_evaluable(tool_id)
     if scope == "preference" and author != "user":
         raise ValueError("지속 선호는 사용자가 직접 표현한 의견에만 적용합니다.")
+    if author == "user" and guidance:
+        raise ValueError("사용자 의견은 원문으로 기록해 주세요.")
     stamp = now()
     context = " ".join(context.split())
     with database.connect() as db:
@@ -14,11 +42,22 @@ def evaluate(
         touch_session(db, session_id, project, stamp)
         row = db.execute(
             """
-            INSERT INTO evaluations(session_id,tool_id,context,author,scope,feedback,updated)
-            VALUES (?,?,?,?,?,?,?) ON CONFLICT(session_id,tool_id,context,author,scope)
-            DO UPDATE SET feedback=excluded.feedback,updated=excluded.updated RETURNING id
+            INSERT INTO evaluations(session_id,tool_id,context,author,scope,feedback,updated,guidance)
+            VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(session_id,tool_id,context,author,scope)
+            DO UPDATE SET feedback=excluded.feedback,updated=excluded.updated,
+                guidance=CASE WHEN excluded.guidance='' AND excluded.feedback=evaluations.feedback
+                    THEN evaluations.guidance ELSE excluded.guidance END RETURNING id
         """,
-            (session_id, tool_id, context, author, scope, feedback.strip(), stamp),
+            (
+                session_id,
+                tool_id,
+                context,
+                author,
+                scope,
+                feedback.strip(),
+                stamp,
+                guidance.strip(),
+            ),
         ).fetchone()
     return {"id": row[0]}
 
@@ -34,7 +73,7 @@ def sessions(database):
 
 def experiences(database, session_id=None):
     where = "WHERE e.session_id=?" if session_id else ""
-    return database.rows(
+    rows = database.rows(
         f"""
         SELECT e.*,coalesce(t.name,e.tool_id) AS tool_name,s.project FROM evaluations e
         JOIN sessions s ON s.id=e.session_id LEFT JOIN tools t ON t.id=e.tool_id {where}
@@ -42,21 +81,31 @@ def experiences(database, session_id=None):
     """,
         (session_id,) if session_id else (),
     )
+    for row in rows:
+        row["can_evaluate"] = can_evaluate(row["tool_id"])
+    return rows
 
 
-def change_experience(database, ident, feedback=None):
+def change_experience(database, ident, feedback=None, guidance=None):
     stamp = now()
     with database.connect() as db:
+        db.execute("BEGIN IMMEDIATE")
         row = db.execute(
-            "SELECT session_id FROM evaluations WHERE id=?", (ident,)
+            "SELECT session_id,tool_id,author,feedback,guidance FROM evaluations WHERE id=?",
+            (ident,),
         ).fetchone()
         if not row:
             raise KeyError(ident)
         if feedback is None:
             db.execute("DELETE FROM evaluations WHERE id=?", (ident,))
         else:
+            require_evaluable(row["tool_id"])
+            if row["author"] == "user" and guidance:
+                raise ValueError("사용자 의견은 원문으로 기록해 주세요.")
+            if guidance is None:
+                guidance = row["guidance"] if row["feedback"] == feedback else ""
             db.execute(
-                "UPDATE evaluations SET feedback=?,updated=? WHERE id=?",
-                (feedback, stamp, ident),
+                "UPDATE evaluations SET feedback=?,guidance=?,updated=? WHERE id=?",
+                (feedback, guidance, stamp, ident),
             )
         db.execute("UPDATE sessions SET updated=? WHERE id=?", (stamp, row[0]))
