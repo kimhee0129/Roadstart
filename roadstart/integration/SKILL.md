@@ -7,7 +7,7 @@ description: Choose tools for a new task in Windows Codex using the local Roadst
 
 Use the installed CLI at `{{CLI}}` in PowerShell. Invoke a quoted path with `&`. The service runs locally. The CLI reads CODEX_THREAD_ID or CODEX_SESSION_ID and uses the current project directory name by default.
 
-When a new task needs tools, run `recommend "<specific task, purpose and constraints>"` once before choosing tools. Reuse the recommendation during repeated work. Query again when the objective or required tool changes. Do not call it for simple conversation. If the command fails, promptly tell the user in chat that Roadstart could not recommend tools and give the reported cause or retry time. Continue the task using your own judgment.
+When a new task needs tools, run `recommend "<specific task, purpose and constraints>"` once before choosing tools. Reuse the recommendation during repeated work. Query again when the objective or required tool changes. Do not call it for simple conversation. If the command fails, promptly tell the user in chat that Roadstart could not recommend tools and give the reported cause or retry time. Continue the task using your own judgment. Roadstart retries transient errors internally.
 
 Record an agent evaluation only when an observed result changes a future tool choice or how to use it. Ask what another agent would choose or do differently after reading it. A completed task, output count, routine success, or a list of checks alone is not a reason to write. Skip the call when there is no new lesson, including when an existing note already covers it.
 

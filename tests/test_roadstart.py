@@ -399,6 +399,101 @@ def test_remote_failure_reports_error_without_replacing_success(database):
     )
 
 
+@pytest.mark.parametrize("failure", ["429", "timeout"])
+def test_retry_same_hydrogen_and_record_cost(database, monkeypatch, failure):
+    seed(database, "probe")
+    database.set_settings({"chat_model": "legacy-model"})
+    sleeps = []
+    monkeypatch.setattr("roadstart.router.time.sleep", sleeps.append)
+    calls = []
+
+    def respond(req):
+        body = json.loads(req.content)
+        if req.url.path.endswith("embeddings"):
+            return httpx.Response(
+                200,
+                json={
+                    "data": [{"index": 0, "embedding": [1]}],
+                    "usage": {"cost": 0, "is_byok": False},
+                },
+            )
+        calls.append(body["model"])
+        if len(calls) == 1:
+            if failure == "429":
+                return httpx.Response(429, headers={"Retry-After": "12"})
+            raise httpx.ReadTimeout("timeout", request=req)
+        return httpx.Response(
+            200,
+            json={
+                "id": "gen-test",
+                "choices": [
+                    {
+                        "message": {
+                            "content": '{"ranking":[{"id":"mcp:probe","reason":"probe"}]}'
+                        }
+                    }
+                ],
+                "usage": {
+                    "total_tokens": 17,
+                    "cost": 0.000000001,
+                    "is_byok": True,
+                    "cost_details": {"upstream_inference_cost": 0.0001995},
+                },
+            },
+        )
+
+    cl = client(
+        database,
+        lambda db: Router(db, key="fake", transport=httpx.MockTransport(respond)),
+    )
+    assert query(cl, "probe")["mode"] == "openrouter"
+    assert len(sleeps) == 1 and (failure != "429" or sleeps == [12])
+    assert calls == [config.CHAT_MODEL] * 2
+    usage = cl.get("/api/overview").json()["usage"]
+    assert usage["verified_usd"] == "0.000199501"
+    assert usage["unknown"] == int(failure == "timeout")
+    assert usage["total_usd"] == (None if failure == "timeout" else "0.000199501")
+    assert cl.patch("/api/settings", json={"chat_model": "other"}).status_code == 400
+
+
+@pytest.mark.parametrize(
+    ("failure", "attempts", "status"),
+    [("429", 3, 429), ("long", 1, 429), ("timeout", 2, 504)],
+)
+def test_persistent_failure_not_returned_as_a_recommendation(
+    database, monkeypatch, failure, attempts, status
+):
+    seed(database, "probe")
+    monkeypatch.setattr("roadstart.router.time.sleep", lambda delay: None)
+    calls = []
+
+    def respond(req):
+        if req.url.path.endswith("embeddings"):
+            return httpx.Response(
+                200, json={"data": [{"index": 0, "embedding": [1.0]}]}
+            )
+        calls.append(req)
+        if failure == "timeout":
+            raise httpx.ReadTimeout("timeout", request=req)
+        return httpx.Response(
+            429, headers={"Retry-After": "90" if failure == "long" else "0"}
+        )
+
+    cl = client(
+        database,
+        lambda db: Router(db, key="fake", transport=httpx.MockTransport(respond)),
+    )
+    res = cl.post("/api/recommend", json={"session_id": "error", "query": "probe"})
+    assert (
+        res.status_code == status
+        and "ranking" not in res.json()
+        and len(calls) == attempts
+    )
+    assert database.rows("select * from recommendations") == []
+    if failure == "long":
+        assert "90초" in res.json()["detail"]
+
+
 def test_receipts_do_not_double_count_non_byok_or_assume_legacy_is_free(database):
     from roadstart.billing import record_usage
 

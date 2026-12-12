@@ -1,8 +1,13 @@
 """OpenRouter transport. Only the selected tool metadata and feedback enter the prompt."""
 
 import json
+import logging
 import math
+import random
+import time
+from datetime import UTC, datetime
 from decimal import Decimal
+from email.utils import parsedate_to_datetime
 
 import httpx
 
@@ -14,6 +19,29 @@ class ProviderError(RuntimeError):
     def __init__(self, message, status=502):
         super().__init__(message)
         self.status = status
+
+
+class ProviderHTTPError(ProviderError):
+    def __init__(self, status, retry_after=None):
+        message = f"OpenRouter HTTP {status}"
+        if status == 429:
+            message += " · 요청 한도에 도달했습니다."
+        if retry_after is not None:
+            message += f" {math.ceil(retry_after)}초 후 다시 시도해 주세요."
+        super().__init__(message, status)
+
+
+def retry_after_seconds(value):
+    if not value:
+        return None
+    try:
+        seconds = float(value)
+    except ValueError:
+        try:
+            seconds = (parsedate_to_datetime(value) - datetime.now(UTC)).total_seconds()
+        except (ValueError, TypeError, OverflowError):
+            return None
+    return max(0.0, seconds) if math.isfinite(seconds) else None
 
 
 class Router:
@@ -29,26 +57,81 @@ class Router:
         try:
             with httpx.Client(
                 base_url="https://openrouter.ai/api/v1/",
-                timeout=40,
+                timeout=httpx.Timeout(
+                    75 if operation == "recommend" else 40, connect=8
+                ),
                 transport=self.transport,
             ) as client:
-                response = client.post(
-                    path,
-                    json=payload,
-                    headers={
-                        "Authorization": f"Bearer {self.key}",
-                        "X-Title": "Roadstart",
-                    },
-                )
-                response.raise_for_status()
-                result = response.json(parse_float=Decimal)
-            if not isinstance(result, dict) or result.get("error"):
-                raise ValueError("provider error")
-            record_usage(self.db, payload["model"], operation, result)
-            return result
-        except httpx.HTTPStatusError as exc:
-            status = exc.response.status_code
-            raise ProviderError(f"OpenRouter HTTP {status}", status) from None
+                for attempt in range(3):
+                    delay = 2 ** (attempt + 1) + random.random()
+                    try:
+                        response = client.post(
+                            path,
+                            json=payload,
+                            headers={
+                                "Authorization": f"Bearer {self.key}",
+                                "X-Title": "Roadstart",
+                            },
+                        )
+                    except httpx.TimeoutException as exc:
+                        if isinstance(exc, (httpx.ReadTimeout, httpx.WriteTimeout)):
+                            record_usage(
+                                self.db, payload["model"], operation, {}, uncertain=True
+                            )
+                        if attempt >= 1:
+                            raise ProviderError(
+                                "OpenRouter 응답 시간이 초과됐습니다. 잠시 후 다시 시도해 주세요.",
+                                504,
+                            ) from None
+                    else:
+                        status = response.status_code
+                        if response.is_success:
+                            try:
+                                result = response.json(parse_float=Decimal)
+                                if not isinstance(result, dict):
+                                    raise TypeError("invalid response")
+                            except (ValueError, TypeError):
+                                record_usage(
+                                    self.db,
+                                    payload["model"],
+                                    operation,
+                                    {},
+                                    uncertain=True,
+                                )
+                                raise
+                            error = result.get("error")
+                            if not error or result.get("usage"):
+                                record_usage(
+                                    self.db, payload["model"], operation, result
+                                )
+                            if not error:
+                                return result
+                            status = (
+                                error.get("code") if isinstance(error, dict) else None
+                            )
+                            if not isinstance(status, int) or not 400 <= status <= 599:
+                                raise ProviderError(
+                                    "OpenRouter가 요청 처리 중 오류를 반환했습니다."
+                                )
+                        retry_after = retry_after_seconds(
+                            response.headers.get("retry-after")
+                        )
+                        if (
+                            status not in (429, 503)
+                            or attempt == 2
+                            or (retry_after is not None and retry_after > 60)
+                        ):
+                            raise ProviderHTTPError(status, retry_after)
+                        if retry_after is not None:
+                            delay = max(delay, retry_after)
+                    logging.getLogger("uvicorn.error").info(
+                        "OpenRouter %s: retrying %s in %.1fs (attempt %d of 3)",
+                        operation,
+                        payload["model"],
+                        delay,
+                        attempt + 2,
+                    )
+                    time.sleep(delay)
         except (httpx.HTTPError, ValueError, TypeError) as exc:
             raise ProviderError(
                 f"OpenRouter 응답 오류 ({type(exc).__name__})"
