@@ -1,3 +1,4 @@
+import { language, t } from "./i18n.js";
 export const esc = (value = "") =>
   String(value ?? "").replace(
     /[&<>"']/g,
@@ -26,13 +27,13 @@ export const glyph = {
 };
 export const date = (value) =>
   value
-    ? new Intl.DateTimeFormat("ko-KR", {
+    ? new Intl.DateTimeFormat(language, {
         month: "short",
         day: "numeric",
         hour: "2-digit",
         minute: "2-digit",
       }).format(new Date(value))
-    : "아직 없음";
+    : t("none");
 export const head = (title, description, actions = "") =>
   `<header class="page-head"><div><h1>${title}</h1><p class="sub">${description}</p></div><div class="actions">${actions}</div></header>`;
 export const empty = (text) => `<p class="empty">${text}</p>`;
@@ -48,7 +49,11 @@ export function row(action, id, name, subtitle, symbol, end = "") {
 export async function api(path, method = "GET", body) {
   const res = await fetch("/api/" + path, {
     method,
-    headers: { "Content-Type": "application/json", "X-Roadstart": "1" },
+    headers: {
+      "Content-Type": "application/json",
+      "X-Roadstart": "1",
+      "Accept-Language": language,
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!res.ok) {
@@ -57,8 +62,8 @@ export async function api(path, method = "GET", body) {
       typeof detail === "string"
         ? detail
         : Array.isArray(detail)
-          ? "입력 항목을 확인해 주세요."
-          : `요청 실패 (HTTP ${res.status})`,
+          ? t("checkFields")
+          : `${t("requestFailed")} (HTTP ${res.status})`,
     );
   }
   return res.json();
@@ -93,19 +98,17 @@ export function ranking(items) {
     ? items
         .map(
           (r, i) =>
-            `<div class="result"><div class="tagline"><small>${i + 1}순위</small><strong>${esc(r.name || r.id)}</strong>${kindTag(r.id.split(":")[0])}</div><p>${esc(r.reason)}</p>${(r.preferences || []).map((n) => `<p class="meta">사용자 선호 · ${esc(n.context)} · ${esc(n.feedback)}</p>`).join("")}</div>`,
+            `<div class="result"><div class="tagline"><small>${t("ranking", i + 1)}</small><strong>${esc(r.name || r.id)}</strong>${kindTag(r.id.split(":")[0])}</div><p>${esc(r.reason)}</p>${(r.preferences || []).map((n) => `<p class="meta">${t("userPref")} · ${esc(n.context)} · ${esc(n.feedback)}</p>`).join("")}</div>`,
         )
         .join("")
-    : empty(
-        "이 작업에 맞는 도구를 찾지 못했어요. 도구 이름이나 필요한 기능을 함께 적어 보세요.",
-      );
+    : empty(t("noRank"));
 }
 export function sessionRow(s) {
   return row(
     "session",
     s.id,
     s.latest_query || s.project || s.id,
-    `${s.project || "Codex"} · ${date(s.updated)} · 추천 ${s.queries} · 평가 ${s.evaluations}`,
+    `${s.project || "Codex"} · ${date(s.updated)} · ${t("recommendCount")} ${s.queries} · ${t("evalCount")} ${s.evaluations}`,
     "messages-square",
   );
 }

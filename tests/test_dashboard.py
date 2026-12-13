@@ -117,3 +117,39 @@ def test_dashboard_roundtrip_and_narrow_layout(dashboard):
             assert not errors
         finally:
             browser.close()
+
+
+def test_language_persists_and_both_models_are_required(dashboard):
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True)
+        try:
+            page = browser.new_page(viewport={"width": 320, "height": 760})
+            page.set_default_timeout(4000)
+            errors = []
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.goto(dashboard)
+            page.get_by_label("작업 목적").fill("서울 render")
+            page.get_by_label("언어", exact=True).select_option("en")
+            assert page.get_by_label("Task", exact=True).input_value() == "서울 render"
+            page.reload()
+            page.get_by_role("heading", name="Workspace", exact=True).wait_for()
+            assert page.locator("html").get_attribute("lang") == "en"
+            for name, heading in [
+                ("Catalog", "Tool catalog"),
+                ("Sessions", "Sessions"),
+                ("Evaluations", "Evaluations"),
+                ("Settings", "Settings"),
+            ]:
+                page.get_by_role("link", name=name, exact=True).click()
+                page.get_by_role("heading", name=heading, exact=True).wait_for()
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            field = page.get_by_label("Embedding model (required)")
+            field.fill("  ")
+            assert not field.evaluate("el => el.checkValidity()")
+            page.get_by_label("Language", exact=True).select_option("ko")
+            page.get_by_role("button", name="설정 저장").wait_for()
+            assert not errors
+        finally:
+            browser.close()
