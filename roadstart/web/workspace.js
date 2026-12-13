@@ -1,5 +1,6 @@
 import { t, number } from "./i18n.js";
-import { date, empty, esc, icon, names, sessionRow } from "./ui.js";
+import { date, esc, icon, names, glyph } from "./ui.js";
+import { taskRow } from "./tasks.js";
 
 function sparkline(values, name) {
   if (!values?.length) return "";
@@ -32,7 +33,7 @@ function snapshot(data) {
           "\n" +
           data.activity.days.map((day, i) => day + " · " + series[i]).join("\n")
         : t("allTime");
-      return `<a href="#${href}" class="metric" title="${esc(tip)}">
+      return `<a href="#${href}" class="metric" ${href === "sessions" ? `data-action="history" data-id="${field === "sessions" ? "bySession" : "taskList"}"` : ""} title="${esc(tip)}">
     <span>${icon(symbol)}${t(label)}</span>
     <strong>${data[field] == null ? "—" : number(data[field])}</strong>
     ${sparkline(series, field)}
@@ -40,9 +41,11 @@ function snapshot(data) {
     })
     .join("")}</section>`;
 }
-function distribution(counts) {
+function distribution(counts, usedCounts) {
   const kinds = ["skill", "plugin", "cli", "mcp"];
   const total = kinds.reduce((sum, k) => sum + (counts[k] || 0), 0);
+  if (!total) return `<p class="empty">${t("getStarted")}</p>`;
+  const used = kinds.reduce((sum, k) => sum + (usedCounts[k] || 0), 0);
   const shades = ["#f4f5f8", "#a8adb8", "#737a89", "#444a57"];
   let offset = 0;
   const arcs = kinds
@@ -56,7 +59,7 @@ function distribution(counts) {
     })
     .join("");
   return `<div class="distribution">
-   <a href="#catalog" class="ring">
+   <a href="#catalog" class="ring" data-action="filter-kind" data-id="all">
     <svg viewBox="0 0 160 160" aria-hidden="true" fill="none" stroke-width="12"><g transform="rotate(-90 80 80)">
       ${arcs || '<circle cx="80" cy="80" r="68" stroke="#303239"/>'}
     </g></svg>
@@ -72,6 +75,44 @@ function distribution(counts) {
      ${names[k]}<strong>${number(counts[k] || 0)}</strong>${icon("chevron-right")}</button>`,
      )
      .join("")}</div>
+   <button type="button" class="coverage" data-action="filter-activity" data-id="recorded">
+      <span>${t("useByKind")}</span><svg viewBox="0 0 100 4" preserveAspectRatio="none" height="4" aria-hidden="true"><rect width="100" height="4" fill="#32343c"/><rect width="${(100 * used) / total}" height="4" fill="#d8dae2"/></svg>
+      <strong>${number(used)} / ${number(total)}</strong>${icon("chevron-right")}</button>
+ </div>`;
+}
+function highlights(data) {
+  const { suggestions, lessons } = data;
+  if (!suggestions.length && !lessons.length) return "";
+  const row = (item, isTrial) => {
+    const label = isTrial
+      ? item.project || "Codex"
+      : t(item.scope === "preference" ? "preference" : "guidance");
+    return `<article class="takeaway">
+      <span class="tool-icon">${icon(glyph[item.id.split(":")[0]])}</span>
+      <div><div class="takeaway-heading">
+       <button class="text-link" data-action="tool" data-id="${esc(item.id)}">${esc(item.name)}${icon("arrow-up-right")}</button>
+       <span class="meta">${esc(label)}</span></div>
+       ${isTrial ? `<button class="from-task ellipsis" data-action="task" data-task="${esc(item.task_id)}" data-id="${esc(item.session_id)}" title="${esc(item.query)}">${esc(item.query)}</button>` : ""}
+       <p title="${esc(item.reason || item.lesson)}">${esc(item.reason || item.lesson)}</p>
+      </div>
+   </article>`;
+  };
+  return `<div class="home-insights">
+  ${
+    suggestions.length
+      ? `<section class="panel block"><div class="section-head"><h2>${t("toolsToTry")}</h2>
+   <a href="#catalog" data-action="filter-activity" data-id="new">${t("newTools")}${icon("arrow-right")}</a></div>
+   <p class="meta">${t("whyTry")}</p>
+   ${suggestions.map((item) => row(item, true)).join("")}</section>`
+      : ""
+  }
+  ${
+    lessons.length
+      ? `<section class="panel block"><div class="section-head"><h2>${t("lessons")}</h2>
+    <a href="#evaluations">${t("evaluations")}${icon("arrow-right")}</a></div>
+    ${lessons.map((item) => row(item, false)).join("")}</section>`
+      : ""
+  }
  </div>`;
 }
 export function dashboard(data, sync) {
@@ -79,11 +120,12 @@ export function dashboard(data, sync) {
    <div class="actions"><span class="meta">${t("lastSync")} · ${date(data.last_sync)}</span>${sync}</div></div>
    ${snapshot(data)}
    <div class="split home-grid"><section class="panel block recent">
-     <div class="section-head"><h2>${t("recent")}</h2><a href="#sessions">${t("allSessions")}${icon("arrow-right")}</a></div>
-     ${data.recent_sessions.length ? data.recent_sessions.map(sessionRow).join("") : empty(t("noHistory"))}
+     <div class="section-head"><h2>${t("recent")}</h2><a href="#sessions" data-action="history" data-id="taskList">${t("allSessions")}${icon("arrow-right")}</a></div>
+     ${data.recent_tasks.length ? data.recent_tasks.map(taskRow).join("") : `<div class="empty">${t("noHistory")}<p class="spacer"><button data-action="example">${t("localExample")}</button></p></div>`}
+     ${!data.uses && data.recent_tasks.length ? `<p class="meta spacer">${t("logHint")}</p>` : ""}
    </section>
    <section class="panel block breakdown">
-     <div class="section-head"><h2>${t("toolCatalog")}</h2><a href="#catalog">${t("allTools")}${icon("arrow-right")}</a></div>
-     ${distribution(data.counts)}
-   </section></div>`;
+     <div class="section-head"><h2>${t("toolCatalog")}</h2><a href="#catalog" data-action="filter-kind" data-id="all">${t("allTools")}${icon("arrow-right")}</a></div>
+     ${distribution(data.counts, data.used_counts)}
+   </section></div>${highlights(data)}`;
 }

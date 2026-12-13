@@ -82,7 +82,15 @@ def highlights(db):
         lessons.append(dict(row))
         if len(lessons) == 3:
             break
+    used = dict(
+        db.execute("""
+        SELECT kind, count(*) FROM tools t
+        WHERE EXISTS (SELECT 1 FROM tool_uses u WHERE u.tool_id=t.id)
+        GROUP BY kind
+    """)
+    )
     return {
+        "used_counts": used,
         "recent_tasks": tasks(db, 5),
         "suggestions": suggestions,
         "lessons": lessons,

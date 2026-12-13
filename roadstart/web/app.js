@@ -145,7 +145,7 @@ function responseBox() {
   <p class="meta">${esc(lastAnswer.query)}</p>${lastAnswer.warning ? `<p class="message">${esc(lastAnswer.warning)}</p>` : ""}${decision(lastAnswer, true)}</section>`;
 }
 async function overview() {
-  const data = await api("overview");
+  const data = await api("overview?insights=true");
   const picker = workspacePicker(data.workspaces);
   return `<section class="horizon">
   <canvas aria-hidden="true" id="sky"></canvas>
@@ -565,10 +565,21 @@ async function perform(action, id, data) {
     }
     return;
   }
-  if (action === "filter-kind") {
-    tab = id;
+  if (action === "example") {
+    const field = document.querySelector("#recommend-form input");
+    if (!field.value) lastQuery = field.value = t("exampleQuery");
+    field.focus();
+    field.select();
+    return;
+  }
+  if (action === "history") {
+    historyFilters.sessions = { term: "", filter: id };
+    return;
+  }
+  if (action === "filter-kind" || action === "filter-activity") {
+    tab = action === "filter-kind" ? id : "all";
     category = "";
-    activity = "allActivity";
+    activity = action === "filter-activity" ? id : "allActivity";
     needle = "";
     page = 0;
     location.hash = "catalog";

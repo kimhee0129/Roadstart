@@ -3,6 +3,7 @@
 import socket
 import threading
 import time
+from contextlib import ExitStack
 from datetime import UTC, datetime
 
 import httpx
@@ -41,8 +42,30 @@ def dashboard(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "api_key", lambda: "")
     app = create_app(Database(tmp_path / "ui.sqlite"), DashboardRouter)
     server = uvicorn.Server(uvicorn.Config(app, log_level="error"))
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
+    with ExitStack() as sockets:
+        # Some Windows ephemeral ranges include ports blocked by Chromium.
+        for _ in range(20):
+            listener = sockets.enter_context(socket.socket())
+            listener.bind(("127.0.0.1", 0))
+            if listener.getsockname()[1] not in {
+                1080,
+                1719,
+                1720,
+                1723,
+                2049,
+                3659,
+                4045,
+                5060,
+                5061,
+                6000,
+                6566,
+                *range(6665, 6670),
+                6697,
+                10080,
+            }:
+                break
+        else:
+            pytest.fail("Could not assign an HTTP test port")
         thread = threading.Thread(
             target=server.run, kwargs={"sockets": [listener]}, daemon=True
         )
@@ -250,7 +273,7 @@ def test_trial_confidence_and_discovery(dashboard):
                 data["workspaces"] = ["E:/projects/Example"]
                 route.fulfill(json=data)
 
-            page.route("**/api/overview", workspace)
+            page.route("**/api/overview?insights=true", workspace)
             page.reload()
             page.get_by_label("Project for recommendations").select_option(
                 label="Example"

@@ -659,3 +659,133 @@ main:has(.horizon) #content {
     padding-right: 6px;
   }
 }
+
+.coverage,
+.takeaway button {
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+.coverage,
+.takeaway-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.coverage {
+  width: 100%;
+  font-weight: 400;
+  min-height: 32px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.coverage strong {
+  color: #e1e2e6;
+  font-weight: 550;
+}
+.coverage > .icon,
+.takeaway .text-link .icon {
+  width: 14px;
+  height: 14px;
+}
+.coverage svg:not(.icon) {
+  flex: 1;
+  min-width: 16px;
+  border-radius: 2px;
+}
+.coverage:hover:not(:disabled),
+.takeaway button:hover:not(:disabled) {
+  color: white;
+  background: transparent;
+}
+.home-insights {
+  margin-top: 20px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr));
+  gap: 20px;
+}
+.takeaway {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 14px;
+  padding-block: 17px;
+  align-items: start;
+}
+.takeaway + .takeaway {
+  border-top: 1px solid var(--line);
+}
+.takeaway:last-child {
+  padding-bottom: 0;
+}
+.section-head + .takeaway {
+  padding-top: 0;
+}
+.takeaway-heading {
+  justify-content: space-between;
+  align-items: baseline;
+}
+.takeaway-heading .meta {
+  flex-shrink: 0;
+  max-width: 42%;
+  font-size: 12px;
+}
+.takeaway .text-link {
+  color: #e4e7ef;
+  font-size: 14px;
+  font-weight: 550;
+  text-align: left;
+}
+.takeaway .text-link .icon {
+  color: var(--muted);
+}
+.takeaway p {
+  margin-top: 6px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #bec1ca;
+}
+.takeaway .from-task {
+  color: var(--muted);
+  margin-top: 5px;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.6;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: #535761;
+  text-underline-offset: 3px;
+}
+@media (max-width: 820px) {
+  .distribution {
+    flex-wrap: wrap;
+    row-gap: 12px;
+  }
+  .coverage {
+    max-width: 560px;
+  }
+  .home-insights {
+    margin-top: 14px;
+    gap: 14px;
+  }
+}
+@media (max-width: 660px) {
+  .distribution .key-list {
+    flex: 1;
+  }
+  .coverage {
+    flex-basis: 100%;
+  }
+}
+@media (max-width: 435px) {
+  .takeaway {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .takeaway .tool-icon {
+    display: none;
+  }
+}
