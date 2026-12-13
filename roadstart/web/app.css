@@ -1460,3 +1460,46 @@ dialog::backdrop {
     opacity: 1;
   }
 }
+
+.category-browser {
+  padding: 14px var(--panel-pad);
+}
+.category-browser summary {
+  font-size: 14px;
+  font-weight: 550;
+}
+.category-browser summary span {
+  margin-left: 6px;
+}
+.category-browser p {
+  margin-top: 10px;
+}
+.category-cells {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  gap: 4px 20px;
+  margin: 10px -9px 0;
+}
+.category-cells button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  text-align: left;
+  gap: 7px;
+  background: transparent;
+  border: 0;
+  padding: 10px;
+}
+.category-cells button span + span {
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.category-cells svg {
+  grid-column: 1/-1;
+  border-radius: 2px;
+}
+#plan-request {
+  margin-bottom: 12px;
+  line-height: 1.65;
+}

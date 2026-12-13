@@ -452,3 +452,80 @@ def test_recorded_usage_chart_and_adoption_denominator(dashboard):
             assert "—" in page.locator(".usage-stats").inner_text()
         finally:
             browser.close()
+
+
+def test_task_drilldown_and_catalog_guide(dashboard):
+    from playwright.sync_api import sync_playwright
+
+    def submit(endpoint, **payload):
+        return (
+            httpx.post(
+                dashboard + "/api/" + endpoint,
+                headers={"X-Roadstart": "1"},
+                json=payload,
+            )
+            .raise_for_status()
+            .json()
+        )
+
+    submit("catalog/cli", name="python")
+    submit("categorize")
+    common = {"session_id": "history/1", "project": "Demo"}
+    submit("recommend", **common, task_id="earlier", query="Render <python> examples")
+    submit("recommend", **common, task_id="later", query="Next python request")
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True)
+        try:
+            page = browser.new_page(
+                viewport={"width": 320, "height": 724}, has_touch=True
+            )
+            page.set_default_timeout(5000)
+            errors = []
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.goto(dashboard)
+            page.locator(".from-task").wait_for()
+            assert page.locator(".from-task").count() == 1
+            page.locator(".recent [data-task=earlier]").tap()
+            assert (
+                "Render <python>"
+                in page.locator(".session-decision[open] > summary").inner_text()
+            )
+            page.keyboard.press("Escape")
+            submit(
+                "use",
+                **common,
+                task_id="earlier",
+                tool_id="cli:python",
+                trial=True,
+                outcome="partial",
+                notes="Skipped <asset>",
+            )
+            page.reload()
+            page.locator(".recent [data-task=earlier]").filter(
+                has_text="부분 성공"
+            ).wait_for()
+            assert not page.locator(".from-task").count()
+            page.locator(".recent a").click()
+            page.locator("#history-search").fill("earlier python")
+            page.locator("#task-filter").select_option("trialUses")
+            assert page.locator(".task-row").count() == 1
+            page.locator(".task-row").press("Enter")
+            page.locator(".session-decision[open] .recorded").get_by_text(
+                "Skipped <asset>", exact=True
+            ).wait_for()
+            assert not page.locator("asset").count()
+            page.keyboard.press("Escape")
+            page.locator("#nav [data-page=catalog]").click()
+            page.locator(".category-browser summary").click()
+            page.locator(".category-cells button").filter(has_text="Scripting").tap()
+            assert page.locator("#category").input_value() == "+Scripting"
+            page.locator("[data-action=upgrade-guide]").click()
+            assert (
+                "roadstart upgrade --all" in page.locator("#plan-request").input_value()
+            )
+            assert httpx.get(dashboard + "/api/upgrades").json() == []
+            page.keyboard.press("Escape")
+            assert not errors
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        finally:
+            browser.close()

@@ -255,9 +255,35 @@ const strings = {
   next: ["다음", "Next"],
   all: ["전체", "All"],
   catalogIntro: [
-    "Codex가 작업에 사용할 수 있는 도구를 관리하세요.",
-    "Manage the tools available to Codex.",
+    "같은 용도에 쓸 수 있는 도구를 찾고, 사용 결과와 선택 기준을 비교하세요.",
+    "Find tools for the same task and compare their outcomes and guidance.",
   ],
+  browseCategories: ["용도별로 둘러보기", "Browse by category"],
+  coverageHint: [
+    "사용 기록이 있는 도구 수 / 등록 도구 수입니다. 용도를 선택하면 해당 도구를 모두 볼 수 있습니다.",
+    "Each category shows tools with recorded use out of all registered tools. Choose one to see its full list.",
+  ],
+  upgradeGuide: ["일괄 업데이트 안내", "Plan updates"],
+  planCounts: [
+    "등록 도구 {0}개를 상위 플러그인별로 묶으면 점검 대상은 {1}개입니다.",
+    "The catalog has {0} tools. Grouping bundled skills by plugin leaves {1} items to check.",
+  ],
+  planHelp: [
+    "아래 요청을 Codex에 전달하세요. 이번 단계에서는 목록만 준비합니다.",
+    "Give this request to Codex. This step only prepares an inventory.",
+  ],
+  planPrompt: ["Codex에 보낼 요청", "Request for Codex"],
+  planRequest: [
+    "roadstart upgrade --all 로 전체 도구를 점검해 주세요. 설치 출처, 현재 버전과 호환되는 최신 버전, 로컬 수정 사항과 위험을 확인하고 변경 계획을 먼저 보여 주세요. 승인한 항목만 업데이트한 뒤 동작을 검증하고 결과를 기록해 주세요.",
+    "Use roadstart upgrade --all to plan updates. Check install sources, installed and latest compatible versions, local edits and risks. Show the plan first. Update only what I approve, then verify each tool and record the results.",
+  ],
+  planNote: [
+    "요청을 복사해도 도구는 변경되지 않습니다. 점검 결과는 각 도구의 업그레이드 이력에 남습니다.",
+    "Copying this request makes no changes. Recorded checks appear in each tool’s upgrade history.",
+  ],
+  copyPlan: ["요청 복사", "Copy request"],
+  copiedPlan: ["복사했습니다", "Copied"],
+  manualCopy: ["선택한 텍스트를 복사해 주세요.", "Copy the selected text."],
   addCli: ["CLI 등록", "Add CLI"],
   search: ["도구 검색", "Search tools"],
   searchHint: ["도구 이름 또는 설명 검색", "Name or description"],

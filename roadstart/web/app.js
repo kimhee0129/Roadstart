@@ -1,4 +1,5 @@
 import { dashboard } from "./workspace.js";
+import { categoryBrowser, upgradeGuide, copyPlan } from "./collection.js";
 import { taskList, taskFilter } from "./tasks.js";
 import { drawHorizon } from "./horizon.js";
 import { decision, selectRanking } from "./decision.js";
@@ -253,9 +254,13 @@ async function catalogPage() {
     head(
       t("toolCatalog"),
       t("catalogIntro"),
-      classify + syncButton() + button("add", t("addCli"), "plus", true),
+      (catalog.length ? button("upgrade-guide", t("upgradeGuide")) : "") +
+        classify +
+        syncButton() +
+        button("add", t("addCli"), "plus", true),
     ) +
     syncStatus() +
+    categoryBrowser(catalog) +
     `
   <div class="toolbar"><div class="seg" id="filters">${filterButtons()}</div>
   <div class="catalog-search">
@@ -576,6 +581,24 @@ async function perform(action, id, data) {
     return;
   }
   if (action === "retry") return render();
+  if (action === "upgrade-guide") return upgradeGuide();
+  if (action === "copy-plan") return copyPlan();
+  if (action === "browse-category") {
+    tab = "all";
+    category = id;
+    activity = "allActivity";
+    needle = "";
+    page = 0;
+    document.querySelector(".category-browser").open = false;
+    document.querySelector("#category").value = id;
+    document.querySelector("#activity").value = activity;
+    document.querySelector("#search").value = "";
+    document.querySelector("#filters").innerHTML = filterButtons();
+    document.querySelector("#catalog-rows").innerHTML = catalogRows();
+    document.querySelector("#category").focus({ preventScroll: true });
+    document.querySelector(".toolbar").scrollIntoView({ block: "nearest" });
+    return;
+  }
   if (action === "review-notes" && !reviewing && pendingReviews.length) {
     return modal(
       t("reviewNotes"),
