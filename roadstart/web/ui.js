@@ -100,12 +100,14 @@ export function sessionRow(s) {
   const query = s.latest_query || s.project || s.id;
   const elapsed = (Date.now() - Date.parse(s.updated)) / 60000;
   const timestamp =
-    elapsed >= 0 && elapsed < 1440
-      ? new Intl.RelativeTimeFormat(language, { numeric: "auto" }).format(
-          -Math.floor(elapsed < 60 ? elapsed : elapsed / 60),
-          elapsed < 60 ? "minute" : "hour",
-        )
-      : date(s.updated);
+    elapsed >= 0 && elapsed < 1
+      ? t("justNow")
+      : elapsed >= 1 && elapsed < 1440
+        ? new Intl.RelativeTimeFormat(language, { numeric: "auto" }).format(
+            -Math.floor(elapsed < 60 ? elapsed : elapsed / 60),
+            elapsed < 60 ? "minute" : "hour",
+          )
+        : date(s.updated);
   return `<button class="row session-row" data-action="session" data-id="${esc(s.id)}" title="${esc(query)}">
   <span class="tool-icon">${icon("messages-square")}</span>
   <span class="grow"><span class="title">${esc(query)}</span>

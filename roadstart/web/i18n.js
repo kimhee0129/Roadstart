@@ -171,6 +171,7 @@ const strings = {
   ],
   workspaceStats: ["워크스페이스 통계", "Workspace statistics"],
   recent: ["최근 세션", "Recent sessions"],
+  justNow: ["방금 전", "Just now"],
   allSessions: ["모두 보기", "View all"],
   noHistory: [
     "첫 추천을 받으면 이곳에 작업과 평가가 모여요.",

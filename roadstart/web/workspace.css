@@ -469,6 +469,22 @@ main:has(.horizon) #content {
     gap: 8px;
   }
 }
+@media (max-width: 540px) {
+  .command .primary:lang(en) {
+    font-size: 0;
+    gap: 0;
+    width: 42px;
+    padding: 0;
+  }
+  .command .primary:lang(en):disabled {
+    width: auto;
+    font-size: 12px;
+    padding: 0 9px;
+  }
+  .command .primary:lang(en):disabled .icon {
+    display: none;
+  }
+}
 @media (max-width: 435px) {
   .query-options {
     gap: 8px;
@@ -485,16 +501,6 @@ main:has(.horizon) #content {
     gap: 5px;
     font-size: 12px;
     padding: 0 10px;
-  }
-  .command .primary:lang(en) {
-    font-size: 0;
-    gap: 0;
-  }
-  .command .primary:lang(en):disabled {
-    font-size: 11px;
-  }
-  .command .primary:lang(en):disabled .icon {
-    display: none;
   }
   .metric span {
     font-size: 12px;
