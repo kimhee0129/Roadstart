@@ -12,6 +12,44 @@ def call(cl, *args):
     return cl.request(method, "/api/" + path, json=body).raise_for_status().json()
 
 
+def test_codex_owns_upgrades(tmp_path):
+    db = Database(tmp_path / "versions.db")
+    cl = client(db)
+    seed(db, "probe", "test")
+    plan = call(cl, "upgrade", "--all")
+    assert plan["requires_approval"] and plan["delegate"] == "codex"
+    assert len(plan["tools"]) == 2
+    assert len(call(cl, "upgrade", "mcp:probe")["tools"]) == 1
+    assert not call(cl, "upgrade", "--kind", "cli")["tools"]
+    assert not call(cl, "upgrades")
+    call(
+        cl,
+        "report-upgrade",
+        "mcp:probe",
+        "--status",
+        "checked",
+        "--from-version",
+        "1",
+        "--latest-version",
+        "2",
+    )
+    assert call(cl, "show", "mcp:probe")["version"] == "1"
+    call(
+        cl,
+        "report-upgrade",
+        "mcp:probe",
+        "--status",
+        "verified",
+        "--to-version",
+        "2",
+        "--notes",
+        "Passed --version",
+    )
+    assert call(cl, "catalog")[0]["version"] == "2"
+    assert len(call(cl, "upgrades", "mcp:probe")) == 2
+    assert call(cl, "upgrades", "mcp:test") == []
+
+
 def test_consolidate_updates_recommendation_evidence(tmp_path):
     class Review(StubRouter):
         def chat(self, instruction, data, operation):

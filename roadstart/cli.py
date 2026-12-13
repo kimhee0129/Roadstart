@@ -36,6 +36,26 @@ def parser():
         "consolidate", help="Ask Hydrogen to review pending tool observations"
     )
     consolidate.add_argument("tool_id", nargs="?")
+    upgrade = commands.add_parser(
+        "upgrade", help="Plan updates for Codex. No installations or changes."
+    )
+    target = upgrade.add_mutually_exclusive_group(required=True)
+    target.add_argument("tool_id", nargs="?")
+    target.add_argument("--kind", choices=KINDS)
+    target.add_argument("--all", action="store_true")
+    report = commands.add_parser(
+        "report-upgrade", help="Record an external version check or update"
+    )
+    report.add_argument("tool_id")
+    report.add_argument(
+        "--status", choices=("checked", "verified", "failed", "skipped"), required=True
+    )
+    for field in ("from-version", "to-version", "latest-version", "source"):
+        report.add_argument("--" + field)
+    report.add_argument("--notes", default="")
+    commands.add_parser("upgrades", help="Review upgrade history").add_argument(
+        "tool_id", nargs="?"
+    )
     for name in ("serve", "status", "sessions", "evaluations", "stats"):
         commands.add_parser(name)
     catalog = commands.add_parser(
@@ -121,7 +141,12 @@ def endpoint(args):
     }
     if cmd in reads:
         return "GET", reads[cmd], None
-    if cmd in {"categorize", "discover", "consolidate"}:
+    if cmd == "upgrades":
+        suffix = "?tool_id=" + quote(args.tool_id, safe="") if args.tool_id else ""
+        return "GET", "upgrades" + suffix, None
+    if cmd == "upgrade":
+        return "POST", "upgrade", {"kind": args.kind, "tool_id": args.tool_id}
+    if cmd in {"categorize", "discover", "consolidate", "report-upgrade"}:
         return "POST", cmd, {k: v for k, v in vars(args).items() if k != "command"}
     if cmd == "sync":
         return "POST", "catalog/sync", {"cwd": args.cwd}

@@ -110,6 +110,22 @@ class Target(Input):
     tool_id: Short | None = None
 
 
+class UpgradePlan(Target):
+    kind: Kind | None = None
+
+
+class UpgradeReport(Input):
+    tool_id: Short
+    status: Literal["checked", "verified", "failed", "skipped"]
+    from_version: Short | None = None
+    to_version: Short | None = None
+    latest_version: Short | None = None
+    source: Text | None = None
+    notes: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] = (
+        ""
+    )
+
+
 def annotations(db):
     usage = experience.evidence(db)
     data = management.metadata(db)
@@ -246,6 +262,18 @@ def create_app(database=None, router_factory=Router):
     @app.post("/api/discover")
     def discover(payload: Discovery):
         return management.discover(**payload.model_dump())
+
+    @app.post("/api/upgrade")
+    def upgrade_plan(payload: UpgradePlan):
+        return management.upgrade_plan(database, **payload.model_dump())
+
+    @app.post("/api/report-upgrade")
+    def report_upgrade(payload: UpgradeReport):
+        return management.record_upgrade(database, **payload.model_dump())
+
+    @app.get("/api/upgrades")
+    def upgrade_history(tool_id: Short | None = None):
+        return management.upgrades(database, tool_id)
 
     @app.get("/api/catalog/{ident:path}")
     def detail(ident: str):
