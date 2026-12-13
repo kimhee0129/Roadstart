@@ -4,6 +4,9 @@
   <rect width="7" height="9" x="14" y="12" rx="1" />
   <rect width="7" height="5" x="3" y="16" rx="1" />
 </symbol>
+<symbol id="chart-column" viewBox="0 0 24 24">
+  <path d="M3 3v16a2 2 0 0 0 2 2h16M9 16v-5M14 16V6M19 16v-8" />
+</symbol>
 <symbol id="library-big" viewBox="0 0 24 24">
   <rect width="8" height="18" x="3" y="3" rx="1" />
   <path d="M7 3v18" />

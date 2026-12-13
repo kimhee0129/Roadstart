@@ -1,5 +1,6 @@
 import { language, setLanguage, t, number } from "./i18n.js";
 import { showTool } from "./tool-detail.js";
+import { analytics } from "./analytics.js";
 import {
   api,
   button,
@@ -22,6 +23,7 @@ import {
 
 const pages = {
   overview: "layout-dashboard",
+  analytics: "chart-column",
   catalog: "library-big",
   sessions: "messages-square",
   evaluations: "notebook-pen",
@@ -266,11 +268,13 @@ async function evaluations() {
   );
 }
 async function settingsPage() {
-  const [settings, overview, keySpend] = await Promise.all([
+  const [settings, overview] = await Promise.all([
     api("settings"),
     api("overview"),
-    api("billing/key").catch(() => null),
   ]);
+  const keySpend = settings.key_set
+    ? await api("billing/key").catch(() => null)
+    : null;
   const usage = overview.usage;
   return (
     head(t("settings"), t("settingsIntro")) +
@@ -289,6 +293,7 @@ async function settingsPage() {
 }
 const screens = {
   overview,
+  analytics,
   catalog: catalogPage,
   sessions: sessionsPage,
   evaluations,

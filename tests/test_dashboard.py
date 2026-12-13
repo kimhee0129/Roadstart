@@ -3,6 +3,7 @@
 import socket
 import threading
 import time
+from datetime import UTC, datetime
 
 import httpx
 import pytest
@@ -144,12 +145,87 @@ def test_language_persists_and_both_models_are_required(dashboard):
             ]:
                 page.get_by_role("link", name=name, exact=True).click()
                 page.get_by_role("heading", name=heading, exact=True).wait_for()
-                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                assert page.evaluate(
+                    "document.documentElement.scrollWidth <= innerWidth"
+                )
             field = page.get_by_label("Embedding model (required)")
             field.fill("  ")
             assert not field.evaluate("el => el.checkValidity()")
             page.get_by_label("Language", exact=True).select_option("ko")
             page.get_by_role("button", name="설정 저장").wait_for()
             assert not errors
+        finally:
+            browser.close()
+
+
+def test_recorded_usage_chart_and_adoption_denominator(dashboard):
+    from playwright.sync_api import sync_playwright
+
+    now = datetime.now(UTC)
+    snapshot = {
+        "uses": 5,
+        "trials": 1,
+        "recommended_tasks": 10,
+        "tracked_tasks": 4,
+        "adopted_tasks": 3,
+        "adoption_rate": 0.75,
+        "daily": [{"date": now.date().isoformat(), "uses": 5}],
+        "categories": [
+            {"category": "Code <test>", "uses": 5},
+            {"category": "Search", "uses": 2},
+        ],
+        "tools": [
+            {
+                "tool_id": "cli:rg",
+                "name": "rg",
+                "kind": "cli",
+                "uses": 5,
+                "success": 3,
+                "partial": 1,
+                "failure": 0,
+                "unknown": 1,
+            }
+        ],
+        "recent": [
+            {
+                "tool_id": "cli:rg",
+                "project": "Test",
+                "session_id": "ui",
+                "updated": now.isoformat(),
+                "trial": True,
+                "recommended": True,
+                "outcome": "success",
+                "notes": "a <script> tag",
+            }
+        ],
+    }
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True)
+        try:
+            page = browser.new_page(viewport={"width": 320, "height": 760})
+            page.set_default_timeout(5000)
+            page.route("**/api/stats", lambda route: route.fulfill(json=snapshot))
+            page.goto(dashboard + "/#analytics")
+            page.get_by_text("75%", exact=True).wait_for()
+            page.get_by_text("Code <test>", exact=True).wait_for()
+            assert page.locator(".day").count() == 14
+            assert page.locator(".day").last.inner_text() == "5"
+            assert page.locator(".metrics tbody").inner_text().split()[-5:] == [
+                "5",
+                "3",
+                "1",
+                "0",
+                "1",
+            ]
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.get_by_label("언어", exact=True).select_option("en")
+            page.get_by_text("Adoption rate", exact=True).wait_for()
+            page.get_by_text("Adopted", exact=False).wait_for()
+            snapshot.update(
+                uses=0, trials=0, tracked_tasks=0, adopted_tasks=0, adoption_rate=None
+            )
+            page.reload()
+            page.get_by_text("No uses recorded yet.", exact=True).wait_for()
+            assert "—" in page.locator(".usage-stats").inner_text()
         finally:
             browser.close()
