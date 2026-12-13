@@ -1,4 +1,5 @@
 import hashlib
+import json
 import re
 import shutil
 import subprocess
@@ -43,13 +44,32 @@ def put(db, tool, stamp):
         ).fetchone()
         if translated:
             tool = {**tool, "description": translated[0]}
-    parts = list(index_entries(tool))
-    native = encode(tool["native"])
     old = db.execute(
-        "SELECT native,description FROM tools WHERE id=?", (tool["id"],)
+        "SELECT name,native,description FROM tools WHERE id=?", (tool["id"],)
     ).fetchone()
-    if old and old["native"] == native and old["description"] == tool["description"]:
+    metadata = tool["native"]
+    if tool["kind"] == "mcp" and metadata.get("functions"):
+        # Codex enumerates a map in a different order on each sync. Keep the
+        # stored order (including pre-0.2 indexes) and append new names stably.
+        previous = json.loads(old["native"]) if old else {}
+        position = {fn["name"]: i for i, fn in enumerate(previous.get("functions", []))}
+        functions = sorted(
+            metadata["functions"],
+            key=lambda fn: (position.get(fn["name"], len(position)), fn["name"]),
+        )
+        metadata = {**metadata, "functions": functions}
+        if old and previous == metadata:
+            metadata = previous
+        tool = {**tool, "native": metadata}
+    native = encode(metadata)
+    if (
+        old
+        and old["name"] == tool["name"]
+        and old["native"] == native
+        and old["description"] == tool["description"]
+    ):
         return
+    parts = list(index_entries(tool))
     summary = "\n".join(
         [
             tool["name"],

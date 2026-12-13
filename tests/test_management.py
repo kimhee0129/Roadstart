@@ -112,6 +112,46 @@ def test_catalog_change_during_request(database):
     assert not database.rows("SELECT * FROM tool_categories WHERE tool_id='mcp:art'")
 
 
+def test_mcp_reordering_keeps_existing_categories_and_embedding_text(database):
+    functions = [
+        {"name": name, "description": "Action " + name, "inputSchema": {}}
+        for name in ("draw", "animate")
+    ]
+
+    def refresh(entries, version, stamp):
+        with database.connect() as db:
+            catalog.put(
+                db,
+                codex.item(
+                    "mcp",
+                    "art",
+                    "Art",
+                    "Draw",
+                    {"functions": entries, "version": version},
+                ),
+                stamp,
+            )
+            row = db.execute("SELECT * FROM tools WHERE id='mcp:art'").fetchone()
+            return row, management.metadata(db)["mcp:art"]
+
+    original, _ = refresh(functions, "1", "initial")
+    management.categorize(database, Model())
+    renewed, info = refresh(functions[::-1], "1", "second")
+    assert renewed["updated"] == "initial"
+    assert info["categories"]
+    upgraded, info = refresh(functions[::-1], "2", "upgrade")
+    assert info["installed_version"] == "2"
+    assert info["categories"]
+    assert upgraded["search_text"] == original["search_text"]
+    changed, info = refresh(
+        functions + [{"name": "render", "description": "Render animation"}],
+        "2",
+        "extra",
+    )
+    assert "render" in changed["search_text"]
+    assert not info["categories"]
+
+
 def test_codex_discovery_routes_and_encodes_untrusted_terms():
     plan = management.discover("  image  processing&sort=test  ")
     assert plan["delegate"] == "codex"
