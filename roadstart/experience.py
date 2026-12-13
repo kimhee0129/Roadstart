@@ -299,6 +299,7 @@ def stats(database):
             for row in db.execute("""
             SELECT ids.tool_id,coalesce(t.name,ids.tool_id) AS name,
                 coalesce(t.kind,substr(ids.tool_id,1,instr(ids.tool_id,':')-1)) AS kind,
+                t.id IS NOT NULL AS registered,
                 count(u.tool_id) AS uses, coalesce(sum(u.trial),0) AS trials,
                 count(*) FILTER (WHERE u.outcome='success') AS success,
                 count(*) FILTER (WHERE u.outcome='partial') AS partial,
@@ -312,6 +313,7 @@ def stats(database):
         """)
         ]
         for tool in tools:
+            tool["registered"] = bool(tool["registered"])
             tool["evaluation_count"] = counts.get(tool["tool_id"], {}).get(
                 "evaluation_count", 0
             )
@@ -332,11 +334,14 @@ def stats(database):
         categories = [
             dict(row)
             for row in db.execute("""
-            SELECT coalesce(c.category,'Uncategorized') AS category,count(*) AS uses
+            SELECT coalesce(c.category,'Uncategorized') AS category,count(*) AS uses,
+                   json_group_array(DISTINCT u.tool_id) AS tool_ids
             FROM tool_uses u LEFT JOIN tool_categories c USING(tool_id)
             GROUP BY coalesce(c.category,'Uncategorized') ORDER BY uses DESC,category
         """)
         ]
+        for category in categories:
+            category["tool_ids"] = json.loads(category["tool_ids"])
         daily = [
             dict(row)
             for row in db.execute("""

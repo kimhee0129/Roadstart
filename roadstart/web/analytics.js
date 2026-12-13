@@ -56,17 +56,19 @@ function expandable(items, count) {
   </details>`;
 }
 
+function categoryName(name) {
+  return name === "Uncategorized" ? t("uncategorized") : esc(name);
+}
+
 function categoryChart(entries) {
   const scale = entries.reduce((max, c) => Math.max(max, c.uses), 1);
-  const rows = entries.map(({ category, uses }) => {
-    const name =
-      category === "Uncategorized" ? t("uncategorized") : esc(category);
-    return `<div class="bar-row">
-      <span>${name}</span><strong>${number(uses)}</strong>
+  const rows = entries.map(({ category, uses }, index) => {
+    return `<button class="bar-row" data-usage-category="${index}" aria-pressed="false" aria-controls="tool-outcomes">
+      <span>${categoryName(category)}</span><strong>${number(uses)}${icon("chevron-right")}</strong>
       <svg width="100%" height="4" aria-hidden="true">
         <rect width="100%" height="4" rx="2" fill="var(--line)"/>
         <rect width="${(uses / scale) * 100}%" height="4" rx="2" fill="currentColor"/>
-      </svg></div>`;
+      </svg></button>`;
   });
   return `<section class="panel block usage-categories">
     <div class="section-head"><h2>${t("byCategory")}</h2><small class="meta">${t("allTime")}</small></div>
@@ -141,18 +143,27 @@ function dailyChart(entries) {
   </section>`;
 }
 
-function outcomes(tools) {
+function moreLabel(count) {
+  const n = number(count);
+  return label(`${n}개 더 보기`, `Show ${n} more`);
+}
+
+function outcomes(tools, categories) {
   const columns = ["uses", "success", "partial", "failure", "unknown"];
   const rows = tools.filter((tool) => tool.uses);
   const additional = rows.length - 6;
   return `<section class="panel block usage-outcomes">
-    <div class="section-head"><h2>${t("outcomes")}</h2><small class="meta">${t("allTime")}</small></div>
+    <div class="section-head"><h2>${t("outcomes")}</h2>
+    <select id="result-category" aria-label="${label("결과 카테고리", "Outcome category")}">
+      <option value="">${t("allCategories")}</option>
+      ${categories.map(({ category, uses, tool_ids }, index) => `<option value="${index}" data-tools="${esc(JSON.stringify(tool_ids || []))}">${categoryName(category)} · ${number(uses)}</option>`).join("")}
+    </select></div>
     <div class="table-scroll"><table class="metrics"><thead><tr>
     <th scope="col">${t("tool")}</th>${columns.map((key) => `<th scope="col">${t(key)}</th>`).join("")}</tr></thead>
     <tbody id="tool-outcomes">${rows
       .map(
-        (tool) => `<tr>
-      <th scope="row">${esc(tool.name || tool.tool_id)} ${kindTag(tool.kind)}</th>
+        (tool) => `<tr data-tool="${esc(tool.tool_id)}">
+      <th scope="row">${tool.registered ? `<button class="outcome-tool" data-action="tool" data-id="${esc(tool.tool_id)}">${esc(tool.name || tool.tool_id)}${icon("arrow-up-right")}</button>` : esc(tool.name || tool.tool_id)} ${kindTag(tool.kind)}</th>
       ${columns.map((key) => `<td data-heading="${t(key)}" class="${tool[key] ? "" : "zero"}">${number(tool[key])}</td>`).join("")}
     </tr>`,
       )
@@ -160,14 +171,53 @@ function outcomes(tools) {
     ${
       additional > 0
         ? `<button type="button" class="usage-expand" aria-controls="tool-outcomes" aria-expanded="false">
-    ${icon("chevron-right")}<span>${label(`${number(additional)}개 더 보기`, `Show ${number(additional)} more`)}</span>
+    ${icon("chevron-right")}<span>${moreLabel(additional)}</span>
     <span>${label("접기", "Show less")}</span></button>`
         : ""
     }
   </section>`;
 }
 
+function filterOutcomes(select) {
+  const ids = select.selectedOptions[0].dataset.tools;
+  const selected = ids ? new Set(JSON.parse(ids)) : null;
+  let visible = 0;
+  for (const row of document.querySelectorAll("#tool-outcomes tr")) {
+    row.hidden = selected && !selected.has(row.dataset.tool);
+    if (!row.hidden) visible++;
+  }
+  for (const bar of document.querySelectorAll("[data-usage-category]")) {
+    bar.setAttribute(
+      "aria-pressed",
+      String(bar.dataset.usageCategory === select.value),
+    );
+  }
+  const expand = document.querySelector(".usage-expand");
+  if (expand) {
+    expand.hidden = visible <= 6;
+    expand.setAttribute("aria-expanded", "false");
+    if (!expand.hidden)
+      expand.querySelector("span").textContent = moreLabel(visible - 6);
+  }
+}
+
+document.addEventListener("change", ({ target }) => {
+  if (target.id === "result-category") filterOutcomes(target);
+});
+
 document.addEventListener("click", (event) => {
+  const category = event.target.closest("[data-usage-category]");
+  if (category) {
+    const select = document.querySelector("#result-category");
+    select.value =
+      select.value === category.dataset.usageCategory
+        ? ""
+        : category.dataset.usageCategory;
+    filterOutcomes(select);
+    select.focus({ preventScroll: true });
+    select.closest(".usage-outcomes").scrollIntoView({ block: "nearest" });
+    return;
+  }
   const control = event.target.closest(".usage-expand");
   if (!control) return;
   const expanded = control.getAttribute("aria-expanded") === "true";
@@ -222,7 +272,7 @@ export async function analytics() {
       ${
         data.uses
           ? `<div class="usage-grid">${dailyChart(data.daily)}${categoryChart(data.categories)}
-          ${outcomes(data.tools)}${recent(data.recent, data.tools)}</div>`
+          ${outcomes(data.tools, data.categories)}${recent(data.recent, data.tools)}</div>`
           : `<section class="panel block"><h2>${t("noUses")}</h2><p class="sub">${t("howToTrack")}</p><pre>roadstart use --help</pre></section>`
       }
     </div>`;
