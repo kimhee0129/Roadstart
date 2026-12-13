@@ -135,3 +135,93 @@ def test_codex_discovery_routes_and_encodes_untrusted_terms():
         management.discover("   ")
     with pytest.raises(ValueError):
         management.discover("hello", "other")
+
+
+def test_upgrade_inventory_is_read_only_and_groups_plugin_skills(database):
+    with database.connect() as db:
+        for item in (
+            codex.item("cli", "code", "code", "Editor", {"executable": "code.exe"}),
+            codex.item(
+                "plugin",
+                "paint",
+                "paint",
+                "Art",
+                {"marketplace": "Curated", "version": "2.1"},
+            ),
+            codex.item(
+                "skill",
+                "paint/red",
+                "red",
+                "Red",
+                {"scope": "plugin", "pluginId": "paint"},
+            ),
+        ):
+            catalog.put(db, item, now())
+    plan = management.upgrade_plan(database)
+    assert plan["delegate"] == "codex" and plan["requires_approval"]
+    rows = {row["id"]: row for row in plan["tools"]}
+    assert {row["kind"] for row in rows.values()} == {"skill", "cli", "mcp", "plugin"}
+    assert rows["skill:paint/red"]["managed_by"] == "plugin:paint"
+    assert rows["skill:paint/red"]["installed_version"] == "2.1"
+    assert rows["plugin:paint"]["install_source"] == "Curated"
+    assert rows["cli:code"]["install_path"] == "code.exe"
+    assert rows["cli:code"]["installed_version"] is None
+    assert not management.upgrades(database)
+    assert len(management.upgrade_plan(database, kind="skill")["tools"]) == 2
+    with pytest.raises(ValueError):
+        management.record_upgrade(
+            database, tool_id="skill:paint/red", status="checked", latest_version="3"
+        )
+    management.record_upgrade(
+        database, tool_id="plugin:paint", status="checked", latest_version="3"
+    )
+    rows = management.upgrade_plan(database, tool_id="skill:paint/red")["tools"]
+    assert len(rows) == 1 and rows[0]["latest_version"] == "3"
+
+
+def test_only_verified_updates_override_native_version(database):
+    def record(status, **kw):
+        return management.record_upgrade(
+            database, tool_id="mcp:art", status=status, **kw
+        )
+
+    def snapshot():
+        with database.connect() as db:
+            return management.metadata(db)["mcp:art"]
+
+    assert snapshot()["installed_version"] == "2"
+    with pytest.raises(KeyError):
+        management.record_upgrade(database, tool_id="cli:missing", status="skipped")
+    with pytest.raises(ValueError):
+        record("checked", from_version="unknown")
+    with pytest.raises(ValueError):
+        record("verified", to_version="3", notes="   ")
+    with pytest.raises(ValueError):
+        record("verified", to_version="Unknown", notes="Could not determine version")
+    assert not management.upgrades(database)
+    record("checked", latest_version="3", source="Local package manager")
+    record("failed", to_version="3", notes="Test failed")
+    record("skipped", to_version="3")
+    assert snapshot()["installed_version"] == "2"
+    assert snapshot()["latest_version"] == "3"
+    event = record(
+        "verified", from_version="2", to_version="3", notes="Passed smoke test"
+    )
+    assert snapshot()["installed_version"] == "3"
+    assert snapshot()["latest_version"] == "3"
+    assert snapshot()["install_source"] == "Local package manager"
+    assert snapshot()["version_checked_at"] == event["created"]
+    with database.connect() as db:
+        catalog.put(
+            db, codex.item("mcp", "art", "Art", "Draw", {"version": "4"}), now()
+        )
+    assert snapshot()["installed_version"] == "4"
+    with database.connect() as db:
+        catalog.remove(db, "mcp:art")
+        catalog.put(db, codex.item("mcp", "art", "Art", "Draw", {}), now())
+    assert snapshot()["installed_version"] is None
+    assert snapshot()["latest_version"] is None
+    events = management.upgrades(database, "mcp:art")
+    assert [e["status"] for e in events] == ["verified", "skipped", "failed", "checked"]
+    assert events[0] == event
+    assert management.upgrades(database, "skill:sprite") == []
