@@ -1,5 +1,4 @@
 from .db import now, touch_session
-from .language import require_english
 
 
 def can_evaluate(tool_id):
@@ -18,10 +17,7 @@ def require_evaluable(tool_id):
         raise ValueError("Roadstart 자체는 평가 대상으로 지정할 수 없습니다.")
 
 
-def validate_feedback(author, feedback, guidance, original_feedback):
-    require_english(feedback, "feedback")
-    if guidance:
-        require_english(guidance, "guidance")
+def validate_feedback(author, guidance, original_feedback):
     if original_feedback and author != "user":
         raise ValueError("사용자 의견만 원문을 별도로 보관할 수 있습니다.")
     if author == "user" and guidance:
@@ -42,8 +38,7 @@ def evaluate(
     original_feedback="",
 ):
     require_evaluable(tool_id)
-    require_english(context, "context")
-    validate_feedback(author, feedback, guidance, original_feedback)
+    validate_feedback(author, guidance, original_feedback)
     if scope == "preference" and author != "user":
         raise ValueError("지속 선호는 사용자가 직접 표현한 의견에만 적용합니다.")
     stamp = now()
@@ -117,7 +112,7 @@ def change_experience(
             db.execute("DELETE FROM evaluations WHERE id=?", (ident,))
         else:
             require_evaluable(row["tool_id"])
-            validate_feedback(row["author"], feedback, guidance, original_feedback)
+            validate_feedback(row["author"], guidance, original_feedback)
             if guidance is None:
                 guidance = row["guidance"] if row["feedback"] == feedback else ""
             db.execute(

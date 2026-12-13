@@ -8,7 +8,6 @@ from collections import defaultdict
 
 from .db import encode, now, touch_session
 from .history import can_evaluate, experiences
-from .language import english_text, require_english
 from .router import ProviderError
 from .skill_scope import unavailable
 
@@ -40,7 +39,8 @@ Choose up to five suitable available tool IDs, usually 3–5 if genuinely releva
 Consider specifications, specific commands/functions, explicit user preferences and task-specific experiences.
 Apply a preference only when relevant. Recent user feedback supersedes older conflicting feedback.
 Use a tool lesson only when its conditions apply. A recorded limitation can rule a tool out.
-User feedback scoped to one task applies within that session. Always write reasons in English, even for localized tools.
+User feedback scoped to one task applies within that session. Prefer English for reasons when practical.
+Any language is welcome. Preserve proper names, paths and tool identifiers in their original spelling.
 Give a short concrete reason for
 each choice, naming a useful command or function where available. Return a JSON object with a 'ranking'
 array of objects, each with 'id' and 'reason'. Only use IDs from candidates."""
@@ -166,7 +166,6 @@ def merge(groups):
 
 
 def recommend(database, router, query, session_id, project, cwd=""):
-    require_english(query, "query")
     with database.connect() as db:
         db.execute("BEGIN")
         excluded = unavailable(db, cwd)
@@ -248,10 +247,6 @@ def recommend(database, router, query, session_id, project, cwd=""):
                 and isinstance(reason, str)
                 and reason.strip()
             ):
-                if not english_text(reason.strip()[:1500]):
-                    raise ProviderError(
-                        "Hydrogen이 영어 추천 사유를 반환하지 않았습니다."
-                    )
                 seen.add(ident)
                 ranking.append(
                     {

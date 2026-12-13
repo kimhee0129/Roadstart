@@ -33,31 +33,27 @@ def parser():
         commands.add_parser(cmd).add_argument("id")
     edit = commands.add_parser("edit")
     edit.add_argument("id", type=int)
-    edit.add_argument(
-        "feedback", help="Observation or translated user feedback in English"
-    )
-    edit.add_argument(
-        "--guidance", help="When to choose or avoid this tool, in English"
-    )
     recommend = commands.add_parser("recommend")
-    recommend.add_argument("query", help="Task, purpose and constraints in English")
+    recommend.add_argument(
+        "query", help="Task and constraints (English preferred, any language accepted)"
+    )
     evaluate = commands.add_parser("evaluate")
     evaluate.add_argument("tool_id")
     evaluate.add_argument(
-        "feedback", help="Observation or translated user feedback in English"
-    )
-    evaluate.add_argument(
-        "--context", required=True, help="Stable task context in English"
+        "--context", required=True, help="Stable task context (English optional)"
     )
     for command in (evaluate, edit):
         command.add_argument(
+            "feedback", help="Observation or user feedback in any language"
+        )
+        command.add_argument(
+            "--guidance", help="When to choose or avoid this tool (English optional)"
+        )
+        command.add_argument(
             "--original",
             dest="original_feedback",
-            help="Verbatim user feedback in its original language",
+            help="Optional verbatim user feedback if you translated it",
         )
-    evaluate.add_argument(
-        "--guidance", help="When to choose or avoid this tool, in English"
-    )
     evaluate.add_argument("--author", choices=["user", "agent"], default="agent")
     evaluate.add_argument("--scope", choices=["task", "preference"], default="task")
     for command in (recommend, evaluate):

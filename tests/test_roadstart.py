@@ -72,12 +72,11 @@ def test_rank_korean_particle_and_no_forced_fill(database):
     assert [r["id"] for r in query(cl, "Check with Playwright")["ranking"]] == [
         "mcp:playwright"
     ]
-    assert (
-        cl.post(
-            "/api/recommend", json={"session_id": "test", "query": "Playwright로 확인"}
-        ).status_code
-        == 400
-    )
+    assert [r["id"] for r in query(cl, "Playwright로 확인")["ranking"]] == [
+        "mcp:playwright"
+    ]
+    assert query(cl, "한글만 쓰는 요청")["ranking"] == []
+    assert query(cl, "🪻")["ranking"] == []
     assert query(cl, "nonexistent")["ranking"] == []
 
 
@@ -107,35 +106,57 @@ def test_catalog_sync_alias_and_original_flag():
     assert note["original_feedback"] == "Git 써줘"
 
 
-def test_english_writes_preserve_user_source_locally(database):
+def test_multilingual_writes_preserve_user_source_locally(database):
     seed(database, "probe")
     requests = []
 
-    class EnglishRouter(StubRouter):
+    class RecordingRouter(StubRouter):
         def chat(self, instruction, data, operation):
-            assert "English" in instruction
+            assert "Prefer English" in instruction
             requests.append(data)
             return super().chat(instruction, data, operation)
 
-    cl = client(database, EnglishRouter)
+    cl = client(database, RecordingRouter)
     data = {
         "session_id": "a",
         "context": "Inspection",
         "tool_id": "mcp:probe",
         "feedback": "Use probe",
     }
-    for field in ("context", "feedback", "guidance", "original_feedback"):
-        assert (
-            cl.post("/api/evaluations", json={**data, field: "Use 한글"}).status_code
-            == 400
-        )
     assert (
         cl.post(
-            "/api/recommend", json={"query": "Check 노션", "session_id": "a"}
+            "/api/evaluations", json={**data, "original_feedback": "원문"}
         ).status_code
         == 400
     )
     assert not requests and not database.rows("SELECT * FROM sessions")
+    agent = {
+        **data,
+        "context": "Inspect 서울역",
+        "feedback": "역 이름이 유지됨",
+        "guidance": "Keep 서울역 intact",
+    }
+    aid = cl.post("/api/evaluations", json=agent).raise_for_status().json()["id"]
+    updated = {"feedback": "서울역 확인", "guidance": "지명을 그대로 유지"}
+    cl.patch(f"/api/evaluations/{aid}", json=updated).raise_for_status()
+    assert (
+        cl.post(
+            "/api/evaluations", json={**data, "author": "user", "feedback": "이걸 써줘"}
+        ).status_code
+        == 200
+    )
+    assert (
+        cl.post(
+            "/api/evaluations",
+            json={
+                **data,
+                "author": "user",
+                "feedback": "이걸 써줘",
+                "guidance": "기준",
+            },
+        ).status_code
+        == 400
+    )
     user = {
         **data,
         "author": "user",
@@ -144,36 +165,47 @@ def test_english_writes_preserve_user_source_locally(database):
     }
     ident = cl.post("/api/evaluations", json=user).raise_for_status().json()["id"]
     path = f"/api/evaluations/{ident}"
-    assert cl.patch(path, json={"feedback": "다른 도구"}).status_code == 400
-    cl.patch(path, json={"feedback": "Please use probe"}).raise_for_status()
-    assert (
-        cl.get("/api/evaluations").json()[0]["original_feedback"]
-        == user["original_feedback"]
-    )
-    answer = query(cl, "probe", "another")
-    assert answer["ranking"][0]["preferences"][0]["feedback"] == "Please use probe"
+    cl.patch(path, json={"feedback": "Use probe for 서울역"}).raise_for_status()
+    notes = {n["id"]: n for n in cl.get("/api/evaluations").json()}
+    assert notes[ident]["original_feedback"] == user["original_feedback"]
+    assert notes[aid]["context"] == agent["context"]
+    assert all(notes[aid][key] == v for key, v in updated.items())
+    answer = query(cl, "Check 서울역 with probe", "another")
+    assert requests[-1]["task"] == "Check 서울역 with probe"
+    assert answer["ranking"][0]["preferences"][0]["feedback"] == "Use probe for 서울역"
     assert user["original_feedback"] not in json.dumps(
         [requests, answer], ensure_ascii=False
     )
 
 
-def test_non_english_reason_does_not_overwrite_existing_result(database):
+def test_localized_reasons_and_catalog_summaries(database, monkeypatch):
     seed(database, "probe")
-    query(client(database), "probe")
-    before = database.rows("SELECT * FROM recommendations")
 
-    class BadRouter(StubRouter):
-        def chat(self, *args):
-            return {"ranking": [{"id": "mcp:probe", "reason": "probe 추천"}]}
+    class LocalizedRouter(StubRouter):
+        def chat(self, instruction, data, operation):
+            if operation == "cli":
+                return {
+                    "description": "Search 서울역",
+                    "capabilities": ["노선 검색", "  ", None],
+                }
+            return {"ranking": [{"id": "mcp:probe", "reason": "서울역 정보 조회"}]}
 
-    cl = client(database, BadRouter)
+    cl = client(database, LocalizedRouter)
+    answer = query(cl, "Use probe for 서울역")
+    assert answer["ranking"][0]["reason"] == "서울역 정보 조회"
+    saved = cl.get("/api/sessions/thread").json()["recommendations"][0]
     assert (
-        cl.post(
-            "/api/recommend", json={"query": "probe", "session_id": "thread"}
-        ).status_code
-        == 502
+        saved["query"] == "Use probe for 서울역"
+        and saved["ranking"] == answer["ranking"]
     )
-    assert database.rows("SELECT * FROM recommendations") == before
+    monkeypatch.setattr(catalog.shutil, "which", lambda n: "demo.exe")
+    monkeypatch.setattr(catalog, "read_help", lambda *args: "지역 이름 검색")
+    cl.post("/api/catalog/cli", json={"name": "demo"}).raise_for_status()
+    item = cl.get("/api/catalog/cli:demo").json()
+    assert item["description"] == "Search 서울역"
+    assert item["native"]["capabilities"] == ["노선 검색"]
+    catalog.register(database, "offline", Router(database, key=""))
+    assert cl.get("/api/catalog/cli:offline").json()["description"] == "지역 이름 검색"
 
 
 def test_offline_english_migration_is_atomic_and_preserves_identity(database):
@@ -210,20 +242,21 @@ def test_offline_english_migration_is_atomic_and_preserves_identity(database):
     }
     with pytest.raises(sqlite3.IntegrityError):
         migrate_english.migrate(database, translations)
-    translations["요청"] = "Inspect files"
+    translations["요청"] = "Inspect 서울역 files"
     with pytest.raises(ValueError, match="Missing translation"):
         migrate_english.migrate(database, translations)
     assert database.rows("SELECT query FROM recommendations WHERE query_key='요청'")
     assert (
         database.rows("SELECT feedback FROM evaluations")[0]["feedback"] == "이걸 써줘"
     )
-    translations["도구 설명"] = "Description of the tool"
+    translations["도구 설명"] = "Description of 서울역"
+    translations["조사"] = "조사"
     backup = migrate_english.migrate(database, translations)
     assert backup.is_file()
     assert migrate_english.migrate(database, translations) is None
-    r = database.rows("SELECT * FROM recommendations WHERE query_key='inspect files'")[
-        0
-    ]
+    r = database.rows(
+        "SELECT * FROM recommendations WHERE query_key='inspect 서울역 files'"
+    )[0]
     assert (
         r["updated"] == stamp
         and json.loads(r["ranking"])[0]["preferences"][0]["feedback"] == "Use this"

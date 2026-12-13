@@ -4,12 +4,12 @@ import argparse
 import hashlib
 import json
 import sqlite3
+import unicodedata
 from datetime import datetime
 from pathlib import Path
 
 from . import catalog, config
 from .db import Database, encode
-from .language import english_text, require_english
 
 
 def convert(db, translations=None):
@@ -17,7 +17,10 @@ def convert(db, translations=None):
     sources = {}
 
     def translate(value, limit=None):
-        if not value or english_text(value):
+        # Only suggest non-Latin text for manual review in this opt-in migration.
+        if not any(
+            c.isalpha() and "LATIN" not in unicodedata.name(c, "") for c in value
+        ):
             return value
         sources[value] = ""
         if translations is None:
@@ -26,7 +29,6 @@ def convert(db, translations=None):
         if not isinstance(result, str) or not result.strip():
             raise ValueError("Missing translation. Export the current database again.")
         result = result.strip()
-        require_english(result, "translation")
         if limit and len(result) > limit:
             raise ValueError(f"Translation exceeds {limit} characters.")
         return result
@@ -95,9 +97,13 @@ def convert(db, translations=None):
 
 
 def migrate(database, translations):
+    # Reviewed translations may still contain proper names in the original script.
+    reviewed = {
+        v.strip() for v in translations.values() if isinstance(v, str) and v.strip()
+    }
     with database.connect() as db:
         db.execute("BEGIN IMMEDIATE")
-        if not convert(db):
+        if not convert(db).keys() - reviewed:
             return None
         folder = database.path.parent / "backups"
         folder.mkdir(exist_ok=True)
@@ -113,8 +119,11 @@ def migrate(database, translations):
         finally:
             source.close()
             target.close()
-        convert(db, translations)
-        if convert(db) or db.execute("PRAGMA foreign_key_check").fetchone():
+        convert(db, {**translations, **{text: text for text in reviewed}})
+        if (
+            convert(db).keys() - reviewed
+            or db.execute("PRAGMA foreign_key_check").fetchone()
+        ):
             raise ValueError("Translation verification failed.")
         return backup
 
@@ -128,7 +137,7 @@ def main():
         help="Write untranslated strings to a new local JSON file",
     )
     group.add_argument(
-        "--apply", type=Path, help="Apply reviewed English values with a backup"
+        "--apply", type=Path, help="Apply reviewed translations with a backup"
     )
     args = parser.parse_args()
     path = config.data_dir() / "roadstart.sqlite3"
