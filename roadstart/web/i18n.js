@@ -1,5 +1,11 @@
 // Static UI text only. Catalog data, user feedback and model output stay verbatim.
 const strings = {
+  upgradeHistory: ["업그레이드 이력", "Upgrade history"],
+  checked: ["버전 확인", "Checked"],
+  verified: ["업그레이드 검증 완료", "Upgrade verified"],
+  skipped: ["건너뜀", "Skipped"],
+  previousVersion: ["기존 버전", "Previous version"],
+  targetVersion: ["대상 버전", "Target version"],
   rankingFlow: ["추천 순위 비교", "Compare rankings"],
   rankBy: ["검색 기준", "Search method"],
   keyword: ["키워드", "Keyword"],

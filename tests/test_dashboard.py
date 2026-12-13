@@ -76,6 +76,18 @@ def test_dashboard_roundtrip_and_narrow_layout(dashboard):
             page.get_by_label("설치된 CLI 이름").fill("python")
             click("button", "등록")
             page.get_by_role("dialog").wait_for(state="hidden")
+            httpx.post(
+                dashboard + "/api/report-upgrade",
+                headers={"X-Roadstart": "1"},
+                json={
+                    "tool_id": "cli:python",
+                    "status": "checked",
+                    "from_version": "3.11",
+                    "latest_version": "3.14",
+                    "source": "test",
+                    "notes": "Fixture verification",
+                },
+            ).raise_for_status()
             click("button", "자동 분류")
             page.get_by_role("dialog").get_by_role("button", name="자동 분류").click()
             page.get_by_label("카테고리", exact=True).select_option(label="Scripting")
@@ -83,6 +95,9 @@ def test_dashboard_roundtrip_and_narrow_layout(dashboard):
             page.locator("#catalog-rows [data-action=tool]").click()
             page.get_by_text("Development · Scripting", exact=True).wait_for()
             page.get_by_text("설치 버전", exact=True).wait_for()
+            page.get_by_text("업그레이드 이력", exact=False).click()
+            page.get_by_text("Fixture verification", exact=True).wait_for()
+            page.get_by_text("설치 버전 3.11 · 최신 버전 3.14", exact=True).wait_for()
             page.keyboard.press("Escape")
             page.get_by_label("사용 및 버전").select_option(label="사용 기록 있음")
             page.get_by_text("0개 도구", exact=True).wait_for()

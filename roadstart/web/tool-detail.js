@@ -5,8 +5,39 @@ function disclosure(title, body) {
   return `<details><summary>${esc(title)}</summary><pre>${esc(body)}</pre></details>`;
 }
 
+function upgradeHistory(reports) {
+  if (!reports.length) return "";
+  return `<div class="detail-grid"><details>
+    <summary>${t("upgradeHistory")} (${number(reports.length)})</summary>
+    ${reports
+      .map((report) => {
+        const versions = [
+          [
+            report.status === "checked" ? "installed" : "previousVersion",
+            report.from_version,
+          ],
+          ["targetVersion", report.to_version],
+          ["latest", report.latest_version],
+        ]
+          .filter(([, value]) => value)
+          .map(([key, value]) => t(key) + " " + value);
+        return `<article class="note">
+        <strong>${t(report.status === "failed" ? "failure" : report.status)}</strong>
+        <span class="meta">${date(report.created)}</span>
+        <p>${esc(versions.join(" · "))}</p>
+        ${report.notes ? `<p>${esc(report.notes)}</p>` : ""}
+        ${report.source ? `<span class="meta">${esc(report.source)}</span>` : ""}
+      </article>`;
+      })
+      .join("")}
+  </details></div>`;
+}
+
 export async function showTool(id) {
   const tool = await api("catalog/" + encodeURIComponent(id));
+  const reports = await api(
+    "upgrades?tool_id=" + encodeURIComponent(tool.managed_by || id),
+  );
   const { functions = [], commands = [], ...metadata } = tool.native;
   const specs = [...functions, ...commands];
   const hasMetadata = Object.values(metadata).some((v) => v != null);
@@ -34,6 +65,7 @@ export async function showTool(id) {
       .filter(([, value]) => value)
       .map(([label, value]) => `<dt>${t(label)}</dt><dd>${esc(value)}</dd>`)
       .join("")}</dl>
+    ${upgradeHistory(reports)}
     ${tool.summary ? `<h3>${t("knowledge")}</h3><p class="detail-text">${esc(tool.summary)}</p>` : ""}
     ${filter}
     <div id="specs" class="detail-grid spacer"></div>
