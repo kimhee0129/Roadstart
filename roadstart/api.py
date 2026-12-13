@@ -26,6 +26,7 @@ from .db import Database
 from .messages import language, tr
 from .router import ProviderError, Router
 from .skill_scope import catalog_roots
+from .tool_history import tool_history
 
 Short = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)
@@ -321,7 +322,7 @@ def create_app(database=None, router_factory=Router):
         return management.upgrades(database, tool_id)
 
     @app.get("/api/catalog/{ident:path}")
-    def detail(ident: str):
+    def detail(ident: str, include_history: bool = False):
         with database.connect() as db:
             db.execute("BEGIN")
             row = db.execute(
@@ -331,6 +332,8 @@ def create_app(database=None, router_factory=Router):
             if not row:
                 raise KeyError(ident)
             item = {**row, **annotations(db)[ident]}
+            if include_history:
+                item["history"] = tool_history(db, ident)
         item["native"] = json.loads(item["native"])
         return item
 
