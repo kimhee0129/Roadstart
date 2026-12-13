@@ -12,7 +12,7 @@ Last time, Codex had to search twice because the first pass skipped the hidden `
 
 Codex decides what to run. You can open the dashboard to see what came up in search, why a tool moved up the list and what Codex actually used.
 
-![Roadstart dashboard with tool recommendations and recent sessions](docs/dashboard.png)
+![Roadstart workspace with sample activity, recent sessions and the tool catalog](docs/dashboard.png)
 
 ## Get your first recommendation
 
@@ -36,9 +36,10 @@ The installer creates an isolated Python environment, adds the CLI to your user 
 
 | Dashboard | What you can learn |
 | --- | --- |
+| [Overview](http://127.0.0.1:47327/) | Describe a task, open a recommended tool or revisit a recent session. The numbers are lifetime totals. The small charts cover the past 14 days in UTC. |
 | [Catalog](http://127.0.0.1:47327/#catalog) | Find a tool by capability, inspect its commands or functions and spot tools you haven't tried. |
 | [Sessions](http://127.0.0.1:47327/#sessions) | Compare keyword, vector and combined search ranks with Hydrogen's final picks. See which preferences influenced the result. Older sessions may lack these details. |
-| [Evaluations](http://127.0.0.1:47327/#evaluations) | Read individual observations, user feedback and Hydrogen's summaries. |
+| [Evaluations](http://127.0.0.1:47327/#evaluations) | Search notes by tool or task. Filter by author to separate your feedback from Codex's observations, or read Hydrogen's summaries. |
 | [Analytics](http://127.0.0.1:47327/#analytics) | See how often each tool gets used, how those tasks turn out and how often Codex follows a recommendation. |
 
 Run `roadstart categorize` to have Hydrogen group new and changed tools by task. Use `--limit 24` for one batch or `--force` to revisit existing labels. A tool may appear in several categories, so their totals can overlap.
