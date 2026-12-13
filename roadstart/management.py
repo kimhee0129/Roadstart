@@ -184,25 +184,34 @@ def categorize(database, router, *, force=False, tool_id=None, limit=None):
         count = 0
         for start in range(0, len(work), CATEGORY_BATCH):
             batch = work[start : start + CATEGORY_BATCH]
-            expected = {t["id"]: t["updated"] for t in batch}
+            # A plugin ID can be longer than the label itself. Short aliases keep
+            # the response small and avoid copying installation IDs through the model.
+            aliases = {f"t{i}": tool for i, tool in enumerate(batch, 1)}
             reply = router.chat(
                 _category_prompt,
                 {
                     "categories": sorted(vocabulary.values()),
                     "tools": [
-                        {k: t[k] for k in ("id", "name", "kind", "capabilities")}
-                        for t in batch
+                        {
+                            "id": alias,
+                            "name": t["name"],
+                            "kind": t["kind"],
+                            "capabilities": t["capabilities"],
+                        }
+                        for alias, t in aliases.items()
                     ],
                 },
                 "categorize",
             )
-            assignments = _validate_labels(reply, expected, vocabulary)
+            assignments = _validate_labels(reply, aliases, vocabulary)
             with database.connect() as db:
                 db.execute("BEGIN IMMEDIATE")
-                for ident, names in assignments.items():
+                for alias, names in assignments.items():
+                    tool = aliases[alias]
+                    ident = tool["id"]
                     if not db.execute(
                         "SELECT 1 FROM tools WHERE id=? AND updated=?",
-                        (ident, expected[ident]),
+                        (ident, tool["updated"]),
                     ).fetchone():
                         continue  # Removed or refreshed while awaiting Hydrogen.
                     db.execute("DELETE FROM tool_categories WHERE tool_id=?", (ident,))

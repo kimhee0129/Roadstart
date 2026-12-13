@@ -35,6 +35,9 @@ class Model:
     def chat(self, instruction, data, operation):
         assert operation == "categorize"
         assert "private" not in json.dumps(data)
+        assert [t["id"] for t in data["tools"]] == [
+            f"t{i}" for i in range(1, len(data["tools"]) + 1)
+        ]
         self.requests.append(data)
         return {
             "tools": [
@@ -78,19 +81,17 @@ def test_incremental_taxonomy(database):
 @pytest.mark.parametrize(
     "invalid",
     [
-        {"id": "skill:sprite", "categories": []},
-        {"id": "skill:sprite", "categories": [None]},
-        {"id": "mcp:other", "categories": ["Unexpected"]},
-        {"id": "mcp:art", "categories": ["Duplicate"]},
+        {"id": "t2", "categories": []},
+        {"id": "t2", "categories": [None]},
+        {"id": "mcp:art", "categories": ["Unexpected"]},
+        {"id": "t1", "categories": ["Duplicate"]},
     ],
 )
 def test_bad_batch_preserves_taxonomy(database, invalid):
     router = Model()
     management.categorize(database, router)
     before = database.rows("SELECT * FROM tool_categories")
-    router.chat = lambda *_: {
-        "tools": [{"id": "mcp:art", "categories": ["New"]}, invalid]
-    }
+    router.chat = lambda *_: {"tools": [{"id": "t1", "categories": ["New"]}, invalid]}
     with pytest.raises(ProviderError):
         management.categorize(database, router, force=True)
     assert database.rows("SELECT * FROM tool_categories") == before

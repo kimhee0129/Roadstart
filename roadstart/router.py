@@ -63,7 +63,10 @@ class Router:
             with httpx.Client(
                 base_url="https://openrouter.ai/api/v1/",
                 timeout=httpx.Timeout(
-                    75 if operation == "recommend" else 40, connect=8
+                    {"recommend": 75, "categorize": 120, "consolidate": 120}.get(
+                        operation, 40
+                    ),
+                    connect=8,
                 ),
                 transport=self.transport,
             ) as client:
