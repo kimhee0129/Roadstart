@@ -59,6 +59,18 @@ def dashboard(tmp_path, monkeypatch):
             thread.join(10)
 
 
+def test_dashboard_session_id_with_slash(dashboard):
+    httpx.post(
+        dashboard + "/api/recommend",
+        headers={"X-Roadstart": "1"},
+        json={"session_id": "project/task", "query": "Review the layout"},
+    ).raise_for_status()
+    response = httpx.get(dashboard + "/api/sessions/project%2Ftask")
+    response.raise_for_status()
+    assert response.json()["id"] == "project/task"
+    assert response.json()["recommendations"][0]["query"] == "Review the layout"
+
+
 def test_dashboard_roundtrip_and_narrow_layout(dashboard):
     from playwright.sync_api import sync_playwright
 

@@ -322,7 +322,7 @@ def create_app(database=None, router_factory=Router):
             database, router_factory(database), payload.tool_id
         )
 
-    @app.get("/api/sessions/{sid}")
+    @app.get("/api/sessions/{sid:path}")
     def session(sid: str):
         return advisor.session_detail(database, sid)
 
