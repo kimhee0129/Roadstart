@@ -207,6 +207,17 @@ const strings = {
   proposed: ["시험 후보 제안", "Trials suggested"],
   discoveryList: ["외부 탐색 제안", "Discovery suggested"],
   prefsList: ["선호 참고", "With preferences"],
+  explained: ["선호 반영 설명", "With explanations"],
+  preferenceFlow: ["사용자 선호가 담긴 추천", "Preferences in recommendations"],
+  suppliedCount: ["선호가 전달된 작업", "Tasks with preferences"],
+  explainedCount: [
+    "Hydrogen이 영향을 설명한 작업",
+    "Tasks with an explanation from Hydrogen",
+  ],
+  preferenceHelp: [
+    "설명이 없는 경우 선호가 순위에 영향을 줬는지 알 수 없습니다.",
+    "Without an explanation, the effect on the ranking is unknown.",
+  ],
   taskCount: ["작업 {0}건", "{0} tasks"],
   oneTask: ["작업 1건", "1 task"],
   outcomeCount: ["{0} {1}건", "{0} × {1}"],

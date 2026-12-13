@@ -118,3 +118,31 @@ def test_comparison_counts_all_saved_tasks_but_limits_examples(database):
     vector = experience.stats(database)["comparisons"]["vector"]
     assert vector["compared"] == vector["changed"] == 60
     assert [item["task_id"] for item in vector["examples"]] == ["59", "49", "39"]
+
+
+def test_preference_context_is_not_inferred_impact(database):
+    item = {"id": "cli:one", "preferences": [{"feedback": "Use a local renderer"}]}
+    with database.connect() as db:
+        for task_id, ranking in (
+            (
+                "first",
+                [
+                    item,
+                    {**item, "id": "cli:two", "preference_effect": "No change needed"},
+                ],
+            ),
+            ("second", [item]),
+            (
+                "third",
+                [{"id": "cli:one", "preference_effect": "Unsupported explanation"}],
+            ),
+        ):
+            recommend(db, "chat", task_id)
+            db.execute(
+                "UPDATE recommendations SET ranking=? WHERE task_id=?",
+                (encode(ranking), task_id),
+            )
+    assert experience.stats(database)["preference_context"] == {
+        "supplied": 2,
+        "explained": 1,
+    }

@@ -9,6 +9,7 @@ const filters = {
   trialUses: (task) => task.uses.some((use) => use.trial),
   discoveryList: (task) => task.discover,
   prefsList: (task) => task.preferences,
+  explained: (task) => task.explained,
 };
 
 export function taskFilter(current) {

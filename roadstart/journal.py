@@ -38,7 +38,13 @@ def tasks(db, limit=-1):
             {"id": item["id"], "name": item.get("name") or item["id"]}
             for item in ranking
         ]
-        task["preferences"] = any(item.get("preferences") for item in ranking)
+        preferences = [
+            item for item in ranking if task["task_id"] and item.get("preferences")
+        ]
+        task["preferences"] = bool(preferences)
+        task["explained"] = any(
+            (item.get("preference_effect") or "").strip() for item in preferences
+        )
         task["suggested"] = any(item.get("trial") for item in ranking)
         task["discover"] = bool(task["discover"])
         task["uses"] = json.loads(task["uses"] or "[]")

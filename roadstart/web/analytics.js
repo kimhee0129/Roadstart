@@ -99,6 +99,17 @@ function comparisonSummary(method, { changed, compared, examples }, selected) {
   </div>`;
 }
 
+function preferenceFlow(context) {
+  if (!context?.supplied) return "";
+  const step = (key, count, filter) =>
+    `<a href="#sessions" data-action="history" data-id="${filter}"><span>${t(key)}</span><strong>${number(count)}</strong></a>`;
+  return `<div class="preference-flow" aria-label="${t("preferenceFlow")}">
+    ${step("suppliedCount", context.supplied, "prefsList")}
+    ${icon("arrow-right")}${step("explainedCount", context.explained, "explained")}
+    ${context.explained < context.supplied ? `<span class="meta">${t("preferenceHelp")}</span>` : ""}
+  </div>`;
+}
+
 function compareRankings(data) {
   const methods = ["vector", "fusion", "keyword"].filter(
     (method) => data.comparisons?.[method]?.compared,
@@ -115,6 +126,7 @@ function compareRankings(data) {
     <div class="section-head"><h2>${title}</h2>
     <select id="compare-method" aria-label="${t("rankBy")}">${methods.map((method) => `<option value="${method}">${t(method)}</option>`).join("")}</select></div>
     <div aria-live="polite">${methods.map((method, i) => comparisonSummary(method, data.comparisons[method], i === 0)).join("")}</div>
+    ${preferenceFlow(data.preference_context)}
   </section>`;
 }
 

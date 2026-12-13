@@ -241,6 +241,11 @@ def test_dashboard_roundtrip_and_narrow_layout(dashboard):
             page.keyboard.press("Escape")
             click("link", "통계")
             page.get_by_text("100%", exact=True).wait_for()
+            page.locator(".preference-flow [data-id=explained]").click()
+            page.locator("#history-list .task-row").wait_for()
+            assert page.locator("#task-filter").input_value() == "explained"
+            click("link", "통계")
+            page.locator(".preference-flow").wait_for()
             assert page.locator(".bar-row").count() == 2
             page.locator(".use-report summary").click()
             page.locator(".use-report").get_by_text(

@@ -361,6 +361,20 @@ def stats(database):
         db.execute("BEGIN")
         counts = evidence(db)
         comparisons = _ranking_comparisons(db)
+        # One task may include several tools and several preferences. An
+        # explanation can also say that a preference did not change the rank.
+        preference_context = dict(
+            db.execute("""
+            SELECT count(*) AS supplied,coalesce(sum(explained),0) AS explained
+            FROM (
+                SELECT r.session_id,r.task_id,
+                       max(trim(coalesce(json_extract(j.value,'$.preference_effect'),''))<>'') AS explained
+                FROM recommendations r JOIN json_each(r.ranking) j
+                WHERE r.task_id<>'' AND json_array_length(j.value,'$.preferences')>0
+                GROUP BY r.session_id,r.task_id
+            )
+        """).fetchone()
+        )
         tools = [
             dict(row)
             for row in db.execute("""
@@ -430,6 +444,7 @@ def stats(database):
         "adopted_tasks": adopted,
         "adoption_rate": adopted / tracked if tracked else None,
         "comparisons": comparisons,
+        "preference_context": preference_context,
         "tools": tools,
         "categories": categories,
         "daily": daily,
