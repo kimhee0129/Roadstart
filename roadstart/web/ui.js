@@ -93,16 +93,6 @@ export function problem(err) {
     el.className = "form-error message error";
   } else notice(err.message, true);
 }
-export function ranking(items) {
-  return items.length
-    ? items
-        .map(
-          (r, i) =>
-            `<div class="result"><div class="tagline"><small>${t("ranking", i + 1)}</small><strong>${esc(r.name || r.id)}</strong>${kindTag(r.id.split(":")[0])}</div><p>${esc(r.reason)}</p>${(r.preferences || []).map((n) => `<p class="meta">${t("userPref")} · ${esc(n.context)} · ${esc(n.feedback)}</p>`).join("")}</div>`,
-        )
-        .join("")
-    : empty(t("noRank"));
-}
 export function sessionRow(s) {
   return row(
     "session",

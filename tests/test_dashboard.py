@@ -24,7 +24,14 @@ class DashboardRouter(StubRouter):
                     for item in data["tools"]
                 ]
             }
-        return super().chat(instruction, data, operation)
+        answer = super().chat(instruction, data, operation)
+        if operation == "recommend":
+            for item in answer["ranking"]:
+                item.update(
+                    confidence=36, preference_effect="Respect headless preference"
+                )
+            answer.update(trial_id="cli:python", discovery_query="render checks")
+        return answer
 
 
 @pytest.fixture
@@ -116,9 +123,28 @@ def test_dashboard_roundtrip_and_narrow_layout(dashboard):
             ).wait_for()
             click("link", "개요")
             page.get_by_role("textbox", name="작업 목적").fill("python으로 서울역 확인")
-            click("button", "추천받기")
+            with page.expect_response(dashboard + "/api/recommend") as pending:
+                click("button", "추천받기")
             page.locator(".result").get_by_text("python", exact=True).wait_for()
             assert "Run 서울역 QA headless" in page.locator(".result").inner_text()
+            page.get_by_text("Respect headless preference", exact=False).wait_for()
+            page.get_by_text("미검증", exact=False).first.wait_for()
+            page.get_by_label("검색 기준").select_option("vector")
+            page.locator("[data-method=vector]").wait_for()
+            page.get_by_text("전체 후보 및 근거", exact=False).click()
+            page.locator(".candidate-details table").wait_for()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            response = pending.value.json()
+            httpx.post(
+                dashboard + "/api/use",
+                headers={"X-Roadstart": "1"},
+                json={
+                    "session_id": response["session_id"],
+                    "task_id": response["task_id"],
+                    "tool_id": "cli:python",
+                    "outcome": "success",
+                },
+            ).raise_for_status()
             page.route(
                 "**/api/recommend",
                 lambda route: route.fulfill(
@@ -139,8 +165,55 @@ def test_dashboard_roundtrip_and_narrow_layout(dashboard):
                 "button", name="python으로 서울역 확인", exact=False
             ).click()
             page.get_by_role("heading", name="작업별 추천").wait_for()
+            page.locator(".recorded").filter(has_text="cli:python").wait_for()
+            page.get_by_label("검색 기준").select_option("keyword")
+            page.locator("[data-method=keyword]").wait_for()
             page.keyboard.press("Escape")
+            click("link", "통계")
+            page.get_by_text("100%", exact=True).wait_for()
+            assert page.locator(".bar-row").count() == 2
             assert not errors
+        finally:
+            browser.close()
+
+
+def test_trial_confidence_and_discovery(dashboard):
+    from playwright.sync_api import sync_playwright
+
+    headers = {"X-Roadstart": "1"}
+    httpx.post(
+        dashboard + "/api/catalog/cli", headers=headers, json={"name": "python"}
+    ).raise_for_status()
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True)
+        try:
+            page = browser.new_page()
+            page.set_default_timeout(5000)
+            page.goto(dashboard)
+            page.get_by_label("언어", exact=True).select_option("en")
+            page.get_by_label("Task", exact=True).fill("Render with python")
+            recommend = page.get_by_role("button", name="Get recommendations")
+            recommend.click()
+            page.get_by_text("Suggested trial", exact=True).wait_for()
+            assert "Unverified" in page.locator(".confidence").inner_text()
+            assert "36%" not in page.locator(".confidence").inner_text()
+            for i in range(3):
+                httpx.post(
+                    dashboard + "/api/evaluations",
+                    headers=headers,
+                    json={
+                        "session_id": "test",
+                        "task_id": f"render-{i}",
+                        "tool_id": "cli:python",
+                        "feedback": "Worked on the example",
+                        "context": "Render the scene",
+                    },
+                ).raise_for_status()
+            recommend.click()
+            page.get_by_text("Consider external tools", exact=True).wait_for()
+            page.get_by_text("render checks", exact=True).wait_for()
+            assert page.get_by_text("Suggested trial", exact=True).count() == 0
+            assert "36%" in page.locator(".confidence").inner_text()
         finally:
             browser.close()
 

@@ -1,3 +1,4 @@
+import { decision, selectRanking } from "./decision.js";
 import { language, setLanguage, t, number } from "./i18n.js";
 import { showTool } from "./tool-detail.js";
 import { analytics } from "./analytics.js";
@@ -16,7 +17,6 @@ import {
   names,
   notice,
   problem,
-  ranking,
   row,
   sessionRow,
 } from "./ui.js";
@@ -136,7 +136,7 @@ function responseBox() {
     return `<div class="results message error" role="alert">${esc(recommendError)}</div>`;
   if (!lastAnswer) return "";
   return `<section class="results panel block"><div class="section-head"><h2>${t("results")}</h2><span class="type">${lastAnswer.mode === "empty" ? t("noMatches") : "Hydrogen"}</span></div>
-  <p class="meta">${esc(lastQuery)}</p>${lastAnswer.warning ? `<p class="message">${esc(lastAnswer.warning)}</p>` : ""}${ranking(lastAnswer.ranking)}</section>`;
+  <p class="meta">${esc(lastQuery)}</p>${lastAnswer.warning ? `<p class="message">${esc(lastAnswer.warning)}</p>` : ""}${decision(lastAnswer)}</section>`;
 }
 async function overview() {
   const data = await api("overview");
@@ -402,7 +402,7 @@ async function showSession(id) {
   modal(
     s.project || t("sessions"),
     `<p class="meta">${esc(s.id)} · ${date(s.updated)}</p><h3 class="spacer">${t("byTask")}</h3>
-    ${s.recommendations.map((r) => `<details class="result" open><summary>${esc(r.query)} · ${r.mode === "local" ? t("localSearch") : "OpenRouter"}</summary>${ranking(r.ranking)}</details>`).join("") || empty(t("noQueries"))}
+    ${s.recommendations.map((r) => `<details class="session-decision" open><summary>${esc(r.query)} · ${r.mode === "local" ? t("localSearch") : "OpenRouter"}</summary>${decision(r)}</details>`).join("") || empty(t("noQueries"))}
     <h3 class="spacer">${t("evaluations")}</h3>${s.evaluations.map((n) => noteCard(n, false)).join("") || empty(t("noEvals"))}`,
   );
 }
@@ -553,6 +553,7 @@ document.addEventListener("input", (e) => {
   }
 });
 document.addEventListener("change", (e) => {
+  if (e.target.matches(".rank-method")) selectRanking(e.target);
   if (e.target.id === "category" || e.target.id === "activity") {
     if (e.target.id === "category") category = e.target.value;
     else activity = e.target.value;

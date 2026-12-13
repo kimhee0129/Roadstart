@@ -654,6 +654,112 @@ summary {
 .results {
   margin-top: 16px;
 }
+.results > .meta:first-of-type {
+  color: #202b28;
+  font-size: 15px;
+}
+.rank-panel {
+  margin: 18px 0;
+  padding: 16px;
+  background: #f6f8f5;
+  border-radius: 12px;
+}
+.rank-panel .section-head {
+  flex-wrap: wrap;
+}
+.rank-panel select {
+  padding: 6px;
+  font-size: 13px;
+}
+.rank-flow:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 18% minmax(0, 1fr);
+}
+.rank-flow h3 {
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 12px;
+  line-height: 24px;
+}
+.rank-flow svg {
+  margin-top: 24px;
+  fill: none;
+  stroke: #9aafa0;
+  stroke-width: 1.6;
+}
+.rank-flow .first-pick {
+  stroke: var(--green);
+  stroke-width: 2.5;
+}
+.rank-flow ol {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.rank-flow li {
+  height: 40px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+}
+.rank-flow b {
+  min-width: 24px;
+  text-align: center;
+  border-radius: 7px;
+  background: #e4ebe4;
+  padding: 4px;
+}
+.rank-flow div:last-child li:first-child b {
+  background: var(--green);
+  color: #fff;
+}
+.rank-panel p {
+  margin-top: 12px;
+}
+.candidate-details {
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--green);
+}
+.candidate-details table {
+  color: #202b28;
+}
+.session-decision {
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+  padding: 12px 0;
+  overflow-wrap: anywhere;
+}
+.session-decision > summary {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.55;
+}
+.confidence {
+  margin-inline-start: auto;
+  color: var(--green);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.preferences {
+  margin-top: 12px;
+  padding-left: 12px;
+  border-left: 3px solid #7caf95;
+}
+.preferences strong {
+  color: var(--green);
+}
+.recorded {
+  background: var(--pale);
+  padding: 10px;
+  border-radius: 7px;
+  font-size: 13px;
+  margin-top: 12px;
+}
+dialog:has(.session-decision) {
+  width: min(820px, calc(100% - 28px));
+}
 .result,
 .note {
   border-top: 1px solid var(--line);
@@ -864,6 +970,16 @@ dialog::backdrop {
   }
 }
 @media (max-width: 510px) {
+  .rank-panel {
+    padding: 10px;
+  }
+  .rank-flow li {
+    gap: 4px;
+    font-size: 12px;
+  }
+  .confidence {
+    width: 100%;
+  }
   .catalog-search {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
