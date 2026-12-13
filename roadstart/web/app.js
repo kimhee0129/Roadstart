@@ -271,11 +271,52 @@ async function catalogPage() {
   <input class="search" id="search" type="search" aria-label="${t("search")}" placeholder="${t("searchHint")}" value="${esc(needle)}"></div></div><div id="catalog-rows">${catalogRows()}</div>`
   );
 }
+const historyFilters = {
+  sessions: { term: "" },
+  evaluations: { term: "", author: "" },
+};
+let sessions = [],
+  summaries = [];
+function historyBar(screen) {
+  const { term, author } = historyFilters[screen];
+  const isNotes = screen === "evaluations";
+  const label = t(isNotes ? "findNote" : "findSession");
+  return `<div class="history-bar">
+   <label>${icon("search")}<input id="history-search" type="search" placeholder="${label}" aria-label="${label}" value="${esc(term)}"></label>
+   ${
+     isNotes
+       ? `<select id="author" aria-label="${t("authorFilter")}">
+     <option value="">${t("allAuthors")}</option>
+     <option value="user" ${author === "user" ? "selected" : ""}>${t("user")}</option>
+     <option value="agent" ${author === "agent" ? "selected" : ""}>Codex</option></select>`
+       : ""
+   }
+ </div>`;
+}
+function noResults() {
+  return `<div class="empty panel">${t("noRecords")} ${button("reset-history", t("clearFilters"))}</div>`;
+}
+function matches(term, ...values) {
+  const text = values.join(" ").toLocaleLowerCase();
+  return term
+    .toLocaleLowerCase()
+    .trim()
+    .split(/\s+/)
+    .every((word) => text.includes(word));
+}
+function sessionList() {
+  const rows = sessions.filter((s) =>
+    matches(historyFilters.sessions.term, s.id, s.project, s.latest_query),
+  );
+  if (!rows.length && sessions.length) return noResults();
+  return `<section class="panel tablepanel">${rows.map(sessionRow).join("") || empty(t("noSessions"))}</section>`;
+}
 async function sessionsPage() {
-  const list = await api("sessions");
+  sessions = await api("sessions");
   return (
     head(t("sessions"), t("sessionsIntro")) +
-    `<section class="panel tablepanel">${list.map(sessionRow).join("") || empty(t("noSessions"))}</section>`
+    historyBar("sessions") +
+    `<div id="history-list">${sessionList()}</div>`
   );
 }
 function noteCard(n, controls = true) {
@@ -301,20 +342,46 @@ async function evaluations() {
     api("catalog"),
   ]);
   notes = recordsByTool;
-  const summaries = tools.filter((tool) => tool.summary);
-  const activeLesson = (n) =>
-    n.can_evaluate && (n.guidance || n.scope === "preference");
-  const lessons = notes.filter(activeLesson);
-  const records = notes.filter((n) => !activeLesson(n));
+  summaries = tools.filter((tool) => tool.summary);
   return (
     head(
       t("evaluations"),
       t("evalIntro"),
       button("new-note", t("addFeedback"), "plus", true),
     ) +
-    (summaries.length
+    historyBar("evaluations") +
+    `<div id="history-list">${noteList()}</div>`
+  );
+}
+function noteList() {
+  const { term, author } = historyFilters.evaluations;
+  const found = notes.filter(
+    (n) =>
+      (!author || author === n.author) &&
+      matches(
+        term,
+        n.tool_name,
+        n.tool_id,
+        n.context,
+        n.project,
+        n.feedback,
+        n.guidance,
+        n.original_feedback,
+        n.bug_note,
+      ),
+  );
+  const reviews = summaries.filter(
+    (tool) => !author && matches(term, tool.name, tool.summary),
+  );
+  if (!found.length && !reviews.length && (term || author)) return noResults();
+  const activeLesson = (n) =>
+    n.can_evaluate && (n.guidance || n.scope === "preference");
+  const lessons = found.filter(activeLesson);
+  const records = found.filter((n) => !activeLesson(n));
+  return (
+    (reviews.length
       ? `<section class="panel block consolidated"><h2>${t("summaries")}</h2>
-    ${summaries
+    ${reviews
       .map(
         (
           tool,
@@ -324,7 +391,7 @@ async function evaluations() {
       .join("")}</section>`
       : "") +
     `<section class="panel block"><h2>${t("rawNotes")}</h2>${lessons.map((n) => noteCard(n)).join("") || empty(t("noLessons"))}</section>
-    ${records.length ? `<details class="panel block spacer"><summary>${t("previous", number(records.length))}</summary>${records.map((n) => noteCard(n)).join("")}</details>` : ""}`
+    ${records.length ? `<details class="panel block spacer" ${term || author ? "open" : ""}><summary>${t("previous", number(records.length))}</summary>${records.map((n) => noteCard(n)).join("")}</details>` : ""}`
   );
 }
 async function settingsPage() {
@@ -398,6 +465,15 @@ function confirmAction(title, description, action, id) {
   );
 }
 async function perform(action, id) {
+  if (action === "reset-history") {
+    const input = document.querySelector("#history-search");
+    input.value = "";
+    const author = document.querySelector("#author");
+    if (author) author.value = "";
+    refreshHistory();
+    input.focus();
+    return;
+  }
   if (action === "retry") return render();
   if (action === "cancel") return close();
   if (action === "categorize") {
@@ -543,7 +619,17 @@ document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-action]");
   if (b && !b.disabled) perform(b.dataset.action, b.dataset.id).catch(problem);
 });
+function refreshHistory() {
+  const author = document.querySelector("#author");
+  const filters = author ? historyFilters.evaluations : historyFilters.sessions;
+  filters.term = document.querySelector("#history-search").value;
+  if (author) filters.author = author.value;
+  document.querySelector("#history-list").innerHTML = author
+    ? noteList()
+    : sessionList();
+}
 document.addEventListener("input", (e) => {
+  if (e.target.id === "history-search") refreshHistory();
   if (e.target.name === "query") lastQuery = e.target.value;
   if (e.target.id === "search") {
     needle = e.target.value;
@@ -552,6 +638,7 @@ document.addEventListener("input", (e) => {
   }
 });
 document.addEventListener("change", (e) => {
+  if (e.target.id === "author") refreshHistory();
   if (e.target.matches(".rank-method")) selectRanking(e.target);
   if (e.target.id === "category" || e.target.id === "activity") {
     if (e.target.id === "category") category = e.target.value;
@@ -615,6 +702,7 @@ document.addEventListener("submit", async (e) => {
         author: "user",
       });
       close();
+      historyFilters.evaluations = { term: "", author: "" };
       notice(t("feedbackSaved"));
     } else if (form.id === "edit-form") {
       await api("evaluations/" + key(form.dataset.id), "PATCH", values);

@@ -157,6 +157,16 @@ def test_dashboard_roundtrip_and_narrow_layout(dashboard):
             page.locator(".result").get_by_text("python", exact=True).wait_for()
             assert "Run 서울역 QA headless" in page.locator(".result").inner_text()
             page.get_by_text("Respect headless preference", exact=False).wait_for()
+            page.locator('.metric[href="#evaluations"]').click()
+            search = page.locator("#history-search")
+            search.fill("서울역 python")
+            page.locator("#author").select_option("user")
+            assert page.locator("article.note").count() == 1
+            search.fill("not-a-real-tool")
+            page.locator('[data-action="reset-history"]').click()
+            assert search.input_value() == ""
+            assert page.locator("#author").input_value() == ""
+            click("link", "개요")
             page.get_by_text("미검증", exact=False).first.wait_for()
             page.get_by_label("검색 기준").select_option("vector")
             page.locator("[data-method=vector]").wait_for()
@@ -190,6 +200,9 @@ def test_dashboard_roundtrip_and_narrow_layout(dashboard):
             )
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             click("link", "세션")
+            page.locator("#history-search").fill("unknown-session")
+            assert page.locator("#history-list .row").count() == 0
+            page.locator("#history-search").fill("서울역")
             page.get_by_role(
                 "button", name="python으로 서울역 확인", exact=False
             ).click()

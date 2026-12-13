@@ -1225,3 +1225,89 @@ dialog::backdrop {
     color: var(--quiet);
   }
 }
+.history-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 18px;
+  flex-wrap: wrap;
+}
+.history-bar label {
+  position: relative;
+  flex: 1 1 260px;
+}
+.history-bar label .icon {
+  position: absolute;
+  color: var(--muted);
+  left: 13px;
+  top: 12px;
+}
+.history-bar input,
+.history-bar select {
+  height: 43px;
+  background-color: #131417;
+  border-color: var(--line);
+}
+.history-bar input {
+  padding-left: 42px;
+  width: 100%;
+}
+.history-bar select {
+  flex: 1 1 auto;
+  max-width: 185px;
+}
+#history-list .empty button {
+  margin-left: 10px;
+}
+#history-list .session-row:hover .tool-icon {
+  border-color: #434651;
+}
+#history-list .note {
+  padding-block: 21px;
+}
+#history-list .note:first-of-type {
+  padding-top: 18px;
+}
+#history-list .note:last-child {
+  padding-bottom: 0;
+}
+#history-list .note p:not(.meta) {
+  max-width: 87ch;
+}
+#history-list .tagline strong {
+  font-size: 16px;
+  letter-spacing: -0.02em;
+}
+@media (min-width: 760px) {
+  #history-list article.note {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 15px;
+    align-items: center;
+  }
+  #history-list article.note > * {
+    grid-column: 1/-1;
+  }
+  #history-list article.note > .tagline {
+    grid-area: 1/1;
+  }
+  #history-list article.note > .actions {
+    grid-area: 1/2;
+    margin-top: 0;
+    gap: 6px;
+  }
+}
+@media (max-width: 500px) {
+  .history-bar {
+    gap: 8px;
+  }
+  .history-bar select {
+    max-width: 100%;
+  }
+  .session-row .meta {
+    font-size: 11.5px;
+  }
+  .session-row .title {
+    font-size: 14px;
+  }
+}
