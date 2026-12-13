@@ -24,7 +24,7 @@ export function taskFilter(current) {
     .join("")}</select>`;
 }
 
-function outcomeSummary(uses) {
+export function outcomeSummary(uses) {
   if (!uses.length) return t("noLog");
   return ["success", "partial", "failure", "unknown"]
     .map((outcome) => {

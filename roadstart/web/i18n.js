@@ -443,7 +443,11 @@ const strings = {
   none: ["아직 없음", "None yet"],
   checkFields: ["입력 항목을 확인해 주세요.", "Check the form fields."],
   requestFailed: ["요청 실패", "Request failed"],
-  ranking: ["{0}순위", "Rank {0}"],
+  ranking: ["{0}위", "Rank {0}"],
+  resultDetails: [
+    "도구별 결과와 메모 {0}건",
+    "Outcomes and notes for {0} tools",
+  ],
   noRank: [
     "이 작업에 맞는 도구를 찾지 못했어요. 필요한 기능을 더 자세히 적어 보세요.",
     "No suitable tools found. Try describing the task in more detail.",

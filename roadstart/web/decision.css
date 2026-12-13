@@ -134,3 +134,22 @@
     flex-basis: 100%;
   }
 }
+
+.use-outcomes .use-names {
+  color: #d4d6de;
+  overflow-wrap: anywhere;
+}
+.use-outcomes details summary {
+  padding-block: 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.use-outcomes details summary:hover {
+  color: white;
+}
+.use-outcomes details .meta {
+  margin-bottom: 8px;
+}
+.use-outcomes details .tagline .meta {
+  margin-bottom: 0;
+}

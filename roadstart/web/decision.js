@@ -1,5 +1,6 @@
 import { language, number, t } from "./i18n.js";
 import { empty, esc, icon, kindTag } from "./ui.js";
+import { outcomeSummary } from "./tasks.js";
 
 const modes = ["fusion", "vector", "keyword"];
 const copy = (ko, en) => (language === "ko" ? ko : en);
@@ -150,17 +151,20 @@ function results(uses, legacyIds) {
     if (!legacyIds && !uses) return "";
     return `<p class="recorded"><strong>${t("trackedUse")}</strong> · ${legacyIds?.length ? esc(legacyIds.join(", ")) : t("noUseRecord")}</p>`;
   }
-  return `<section class="recorded use-outcomes">
-    <header><strong>${t("trackedUse")}</strong><span class="meta">${copy("채택 여부는 처음 사용한 시점 기준", "Adoption reflects the ranking at first use")}</span></header>
-    ${uses
-      .map((use) => {
-        const adoption =
-          use.recommended == null
-            ? "noRanking"
-            : use.recommended
-              ? "adopted"
-              : "usedAlternative";
-        return `<div class="use-outcome">
+  const adoptionHint = copy(
+    "채택 여부는 처음 사용한 시점 기준",
+    "Adoption reflects the ranking at first use",
+  );
+  const header = `<header><strong>${t("trackedUse")}</strong><span class="meta">${adoptionHint}</span></header>`;
+  const rows = uses
+    .map((use) => {
+      const adoption =
+        use.recommended == null
+          ? "noRanking"
+          : use.recommended
+            ? "adopted"
+            : "usedAlternative";
+      return `<div class="use-outcome">
         <div class="tagline">
           <strong>${esc(use.name || use.tool_id)}</strong>
           ${use.trial ? `<span class="type">${t("trialUses")}</span>` : ""}
@@ -170,8 +174,24 @@ function results(uses, legacyIds) {
         ${use.notes ? `<p>${esc(use.notes)}</p>` : ""}
         ${use.name && use.name !== use.tool_id ? `<code>${esc(use.tool_id)}</code>` : ""}
       </div>`;
-      })
-      .join("")}
+    })
+    .join("");
+  if (uses.length <= 2)
+    return `<section class="recorded use-outcomes">${header}${rows}</section>`;
+  const first = uses
+    .slice(0, 3)
+    .map((use) => use.name || use.tool_id)
+    .join(", ");
+  const extra =
+    uses.length > 3 ? " " + t("moreTools", number(uses.length - 3)) : "";
+  const trials = uses.filter((use) => use.trial).length;
+  return `<section class="recorded use-outcomes">
+    <header><strong>${t("trackedUse")} · ${trials ? t("outcomeCount", t("trialUses"), number(trials)) + " · " : ""}${outcomeSummary(uses)}</strong></header>
+    <p class="use-names">${esc(first)}${extra}</p>
+    <details><summary>${t("resultDetails", number(uses.length))}</summary>
+     <p class="meta">${adoptionHint}</p>
+     ${rows}
+    </details>
   </section>`;
 }
 

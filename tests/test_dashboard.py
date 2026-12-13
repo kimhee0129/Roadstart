@@ -520,6 +520,32 @@ def test_task_drilldown_and_catalog_guide(dashboard):
             ).wait_for()
             assert not page.locator("asset").count()
             page.keyboard.press("Escape")
+
+            def many_uses(route):
+                body = route.fetch().json()
+                task = next(
+                    item
+                    for item in body["recommendations"]
+                    if item["task_id"] == "earlier"
+                )
+                task["uses"].extend(
+                    {
+                        "tool_id": f"cli:helper-{i}",
+                        "outcome": "success",
+                        "recommended": False,
+                    }
+                    for i in range(4)
+                )
+                route.fulfill(json=body)
+
+            page.route("**/api/sessions/**", many_uses)
+            page.locator(".task-row").tap()
+            summary = page.locator(".session-decision[open] .use-outcomes")
+            summary.get_by_text("성공 4건", exact=False).wait_for()
+            assert not summary.get_by_text("cli:helper-3", exact=True).is_visible()
+            summary.locator("summary").tap()
+            summary.get_by_text("cli:helper-3", exact=True).wait_for()
+            page.keyboard.press("Escape")
             page.locator("#nav [data-page=catalog]").click()
             page.locator(".category-browser summary").click()
             page.locator(".category-cells button").filter(has_text="Scripting").tap()
