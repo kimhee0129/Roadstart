@@ -102,12 +102,28 @@ def relevant_notes(notes, query):
 
     def priority(note):
         match = len(words & set(tokens(note["context"] + " " + note["feedback"])))
-        return note["scope"] == "preference", match, note["updated"]
+        return (
+            note["scope"] == "summary",
+            note["scope"] == "preference",
+            match,
+            note["updated"],
+        )
 
     return sorted(notes, key=priority, reverse=True)[:8]
 
 
-def tool_vectors(database, router, rows, notes):
+def _cached_vector(blob, dimension=None):
+    try:
+        vector = array("f", blob)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if dimension is not None and len(vector) != dimension:
+        return None
+    length = math.hypot(*vector)
+    return vector if length and math.isfinite(length) else None
+
+
+def tool_vectors(database, router, rows, notes, *, cache_hits=None, dimension=None):
     saved = {
         r["tool_id"]: r
         for r in database.rows(
@@ -125,15 +141,25 @@ def tool_vectors(database, router, rows, notes):
             ],
             "",
         )
-        doc = (
-            row["search_text"][:4800]
-            + "\n"
-            + "\n".join(n["context"] + " " + n["feedback"] for n in history)[:1200]
-        )
+        # Retain room for individual preferences even with a long review.
+        excerpts = [
+            (n["context"] + " " + n["feedback"])[:600]
+            if n["scope"] == "summary"
+            else n["context"] + " " + n["feedback"]
+            for n in history
+        ]
+        doc = row["search_text"][:4800] + "\n" + "\n".join(excerpts)[:1200]
         digest = hashlib.sha256(doc.encode()).hexdigest()
         cache = saved.get(ident)
-        if cache and cache["digest"] == digest:
-            vectors[ident] = array("f", cache["vector"])
+        vector = (
+            _cached_vector(cache["vector"], dimension)
+            if cache and cache["digest"] == digest
+            else None
+        )
+        if vector is not None:
+            vectors[ident] = vector
+            if cache_hits is not None:
+                cache_hits.add(ident)
         else:
             pending.append((ident, digest, doc))
     for start, embeddings in router.embed_documents([doc for _, _, doc in pending]):
@@ -152,12 +178,25 @@ def tool_vectors(database, router, rows, notes):
 
 def semantic(database, router, rows, notes, query, scores=None):
     # Concurrent chats share one catalog. Recheck its cache after an active indexer finishes.
+    cache_hits = set()
     with INDEX_LOCK:
-        vectors = tool_vectors(database, router, rows, notes)
+        vectors = tool_vectors(database, router, rows, notes, cache_hits=cache_hits)
     target = router.embed([query])[0]
     target_norm = math.hypot(*target)
     if not target_norm or not math.isfinite(target_norm):
         raise ProviderError("Invalid query embedding.")
+    # Providers can change dimensions under the same model ID. Rebuild only
+    # old rows, once. Never retry malformed vectors returned by this request.
+    stale = [
+        r
+        for r in rows
+        if r["id"] in cache_hits and len(vectors[r["id"]]) != len(target)
+    ]
+    if stale:
+        with INDEX_LOCK:
+            vectors.update(
+                tool_vectors(database, router, stale, notes, dimension=len(target))
+            )
 
     def similarity(pair):
         v = pair[1]

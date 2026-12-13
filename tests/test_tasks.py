@@ -1,10 +1,10 @@
 """Public CLI and API agree on a task identity across retries and repeated queries."""
 
+from stub_router import StubRouter
 from test_roadstart import client, seed
 
 from roadstart.cli import endpoint, parser
 from roadstart.db import Database
-from stub_router import StubRouter
 
 
 def call(cl, *args):

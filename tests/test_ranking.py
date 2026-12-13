@@ -1,9 +1,57 @@
 import pytest
-
-from roadstart.db import Database
 from stub_router import StubRouter
 from test_roadstart import client, seed
 from test_tasks import call
+
+from roadstart.db import Database
+
+
+@pytest.mark.parametrize("bad_blob", [b"corrupt", bytes(8), b"\x00\x00\x80\x3f"])
+def test_legacy_embeddings_can_be_recovered(tmp_path, bad_blob):
+    db = Database(tmp_path / "cache.db")
+    cl = client(db)
+    seed(db, "alpha")
+    call(cl, "recommend", "alpha", "--session", "first")
+    with db.connect() as c:
+        c.execute("UPDATE vectors SET vector=?", (bad_blob,))
+    result = call(cl, "recommend", "alpha", "--session", "second")
+    assert result["ranking"][0]["id"] == "mcp:alpha"
+    assert db.rows("SELECT vector FROM vectors")[0]["vector"] != bad_blob
+
+
+def test_consolidation_visible_even_after_many_evaluations(tmp_path):
+    class Recorder(StubRouter):
+        def chat(self, instruction, data, operation):
+            if operation == "consolidate":
+                return {"summary": "Aggregated expert guidance"}
+            assert data["candidates"][0]["experience"][0]["scope"] == "summary"
+            return {"ranking": []}
+
+        def embed(self, texts):
+            if texts != ["alpha"]:
+                assert "Aggregated expert guidance" in texts[0]
+            return super().embed(texts)
+
+    db = Database(tmp_path / "many.db")
+    cl = client(db, Recorder)
+    seed(db, "alpha")
+    for n in range(12):
+        call(
+            cl,
+            "evaluate",
+            "mcp:alpha",
+            "test",
+            "--context",
+            "alpha",
+            "--guidance",
+            "test result",
+            "--task",
+            str(n),
+            "--session",
+            "first",
+        )
+    call(cl, "consolidate")
+    call(cl, "recommend", "alpha", "--session", "second")
 
 
 class Reviewer(StubRouter):
