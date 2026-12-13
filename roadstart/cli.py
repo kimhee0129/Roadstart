@@ -32,7 +32,7 @@ def parser():
     )
     discover.add_argument("query")
     discover.add_argument("--kind", choices=KINDS)
-    for name in ("serve", "status", "sessions", "evaluations"):
+    for name in ("serve", "status", "sessions", "evaluations", "stats"):
         commands.add_parser(name)
     catalog = commands.add_parser(
         "catalog", help="등록 도구 조회 또는 catalog sync로 갱신"
@@ -74,10 +74,20 @@ def parser():
         )
     evaluate.add_argument("--author", choices=["user", "agent"], default="agent")
     evaluate.add_argument("--scope", choices=["task", "preference"], default="task")
-    for command in (recommend, evaluate):
+    use = commands.add_parser("use", help="Record an actual tool use once per task")
+    use.add_argument("tool_id")
+    use.add_argument(
+        "--outcome",
+        choices=("success", "partial", "failure", "unknown"),
+        default="unknown",
+    )
+    use.add_argument("--trial", action="store_true", help="Use was an approved trial")
+    use.add_argument("--notes", default="")
+    for command in (recommend, evaluate, use):
         command.add_argument(
             "--task",
             dest="task_id",
+            required=command is use,
             help="Reuse the same ID for one task, including retries",
         )
         command.add_argument(
@@ -103,6 +113,7 @@ def endpoint(args):
         "catalog": "catalog",
         "sessions": "sessions",
         "evaluations": "evaluations",
+        "stats": "stats",
     }
     if cmd in reads:
         return "GET", reads[cmd], None
@@ -156,6 +167,18 @@ def endpoint(args):
     common = {"session_id": args.session, "project": args.project}
     if args.task_id:
         common["task_id"] = args.task_id
+    if cmd == "use":
+        return (
+            "POST",
+            "use",
+            {
+                **common,
+                "tool_id": args.tool_id,
+                "outcome": args.outcome,
+                "trial": args.trial,
+                "notes": args.notes,
+            },
+        )
     if cmd == "recommend":
         return (
             "POST",

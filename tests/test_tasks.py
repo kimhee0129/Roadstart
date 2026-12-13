@@ -12,6 +12,26 @@ def call(cl, *args):
     return cl.request(method, "/api/" + path, json=body).raise_for_status().json()
 
 
+def test_usage_is_independent_of_ranking_and_feedback(tmp_path):
+    db = Database(tmp_path / "use.db")
+    cl = client(db)
+    seed(db, "probe", "alternative")
+    args = ["--session", "chat", "--task", "first"]
+    call(cl, "recommend", "probe", *args)
+    assert call(cl, "stats")["adoption_rate"] is None
+    call(cl, "use", "mcp:alternative", "--trial", *args)
+    call(cl, "use", "mcp:alternative", "--outcome", "partial", *args)
+    result = call(cl, "stats")
+    assert result["uses"] == result["trials"] == 1
+    assert result["adoption_rate"] == 0 and not call(cl, "evaluations")
+    rec = call(cl, "session", "chat")["recommendations"][0]
+    assert rec["used_tools"] == ["mcp:alternative"]
+    assert not call(cl, "show", "mcp:alternative")["is_new"]
+    assert call(cl, "show", "mcp:probe")["is_new"]
+    call(cl, "use", "mcp:probe", *args)
+    assert call(cl, "stats")["adoption_rate"] == 1
+
+
 def test_categorize_and_discover(tmp_path):
     class Classifier(StubRouter):
         def chat(self, instruction, data, operation):

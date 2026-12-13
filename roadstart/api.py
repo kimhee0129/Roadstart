@@ -47,6 +47,16 @@ class Query(SessionInput):
     task_id: Short | None = None
 
 
+class Use(SessionInput):
+    task_id: Short
+    tool_id: Short
+    outcome: Literal["success", "partial", "failure", "unknown"] = "unknown"
+    trial: bool = False
+    notes: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] = (
+        ""
+    )
+
+
 class Feedback(SessionInput):
     tool_id: Short
     context: Text
@@ -263,6 +273,14 @@ def create_app(database=None, router_factory=Router):
     @app.get("/api/sessions")
     def sessions():
         return history.sessions(database)
+
+    @app.post("/api/use")
+    def record_usage(payload: Use):
+        return experience.record_use(database, **payload.model_dump())
+
+    @app.get("/api/stats")
+    def usage_stats():
+        return experience.stats(database)
 
     @app.get("/api/sessions/{sid}")
     def session(sid: str):
