@@ -10,6 +10,8 @@ import httpx
 
 from . import __version__, config
 
+KINDS = ("cli", "mcp", "skill", "plugin")
+
 
 def parser():
     cli = argparse.ArgumentParser(
@@ -17,6 +19,19 @@ def parser():
     )
     cli.add_argument("--version", action="version", version=__version__)
     commands = cli.add_subparsers(dest="command", required=True)
+    categorize = commands.add_parser(
+        "categorize", help="Group tools by task with Hydrogen"
+    )
+    categorize.add_argument("tool_id", nargs="?")
+    categorize.add_argument(
+        "--force", action="store_true", help="Reclassify already labeled tools"
+    )
+    categorize.add_argument("--limit", type=int)
+    discover = commands.add_parser(
+        "discover", help="Prepare a public tool search for Codex"
+    )
+    discover.add_argument("query")
+    discover.add_argument("--kind", choices=KINDS)
     for name in ("serve", "status", "sessions", "evaluations"):
         commands.add_parser(name)
     catalog = commands.add_parser(
@@ -91,6 +106,8 @@ def endpoint(args):
     }
     if cmd in reads:
         return "GET", reads[cmd], None
+    if cmd in {"categorize", "discover"}:
+        return "POST", cmd, {k: v for k, v in vars(args).items() if k != "command"}
     if cmd == "sync":
         return "POST", "catalog/sync", {"cwd": args.cwd}
     if cmd == "add":
@@ -179,7 +196,7 @@ def main():
         return
     try:
         method, route, payload = endpoint(args)
-        with httpx.Client(timeout=360, trust_env=False) as client:
+        with httpx.Client(timeout=1800, trust_env=False) as client:
             response = client.request(
                 method,
                 f"{config.base_url()}/api/{route}",

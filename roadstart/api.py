@@ -6,10 +6,19 @@ from typing import Annotated, Literal
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, PositiveInt, StringConstraints
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import __version__, advisor, billing, catalog, config, history
+from . import (
+    __version__,
+    advisor,
+    billing,
+    catalog,
+    config,
+    experience,
+    history,
+    management,
+)
 from .codex import CodexError
 from .db import Database
 from .router import ProviderError, Router
@@ -71,6 +80,36 @@ class Register(Input):
 
 class Sync(Input):
     cwd: str = ""
+
+
+class Categorize(Input):
+    force: bool = False
+    tool_id: Short | None = None
+    limit: PositiveInt | None = None
+
+
+Kind = Literal["cli", "skill", "plugin", "mcp"]
+
+
+class Discovery(Input):
+    query: Text
+    kind: Kind | None = None
+
+
+def annotations(db):
+    usage = experience.evidence(db)
+    data = management.metadata(db)
+    for ident, info in data.items():
+        history = usage.get(ident, {})
+        info.update(
+            version=info["installed_version"],
+            uses=history.get("uses", 0),
+            evaluation_count=history.get("evaluation_count", 0),
+            last_used=history.get("last_used"),
+            summary=history.get("summary", ""),
+        )
+        info["is_new"] = not (info["uses"] or info["evaluation_count"])
+    return data
 
 
 class Settings(Input):
@@ -156,13 +195,16 @@ def create_app(database=None, router_factory=Router):
     @app.get("/api/catalog")
     def tools_list():
         with database.connect() as db:
+            db.execute("BEGIN")
             roots = catalog_roots(db)
+            details = annotations(db)
             rows = db.execute(
                 "SELECT id,kind,name,description,source,updated FROM tools ORDER BY name COLLATE NOCASE,id"
             )
             return [
                 {
                     **row,
+                    **details[row["id"]],
                     "can_evaluate": history.can_evaluate(row["id"]),
                     "workspace": str(roots[row["id"]])
                     if roots.get(row["id"])
@@ -179,15 +221,27 @@ def create_app(database=None, router_factory=Router):
     def add(payload: Register):
         return catalog.register(database, payload.name, router_factory(database))
 
+    @app.post("/api/categorize")
+    def categorize(payload: Categorize):
+        return management.categorize(
+            database, router_factory(database), **payload.model_dump()
+        )
+
+    @app.post("/api/discover")
+    def discover(payload: Discovery):
+        return management.discover(**payload.model_dump())
+
     @app.get("/api/catalog/{ident:path}")
     def detail(ident: str):
-        rows = database.rows(
-            "SELECT id,kind,name,description,source,native,updated FROM tools WHERE id=?",
-            (ident,),
-        )
-        if not rows:
-            raise KeyError(ident)
-        item = rows[0]
+        with database.connect() as db:
+            db.execute("BEGIN")
+            row = db.execute(
+                "SELECT id,kind,name,description,source,native,updated FROM tools WHERE id=?",
+                (ident,),
+            ).fetchone()
+            if not row:
+                raise KeyError(ident)
+            item = {**row, **annotations(db)[ident]}
         item["native"] = json.loads(item["native"])
         return item
 

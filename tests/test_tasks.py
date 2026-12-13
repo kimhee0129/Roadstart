@@ -4,11 +4,38 @@ from test_roadstart import client, seed
 
 from roadstart.cli import endpoint, parser
 from roadstart.db import Database
+from stub_router import StubRouter
 
 
 def call(cl, *args):
     method, path, body = endpoint(parser().parse_args(args))
     return cl.request(method, "/api/" + path, json=body).raise_for_status().json()
+
+
+def test_categorize_and_discover(tmp_path):
+    class Classifier(StubRouter):
+        def chat(self, instruction, data, operation):
+            assert operation == "categorize"
+            return {
+                "tools": [
+                    {"id": t["id"], "categories": ["Code review", "QA"]}
+                    for t in data["tools"]
+                ]
+            }
+
+    db = Database(tmp_path / "manage.db")
+    cl = client(db, Classifier)
+    seed(db, "probe", "test")
+    assert call(cl, "categorize", "--limit", "1")["remaining"] == 1
+    assert call(cl, "categorize")["categorized"] == 1
+    assert call(cl, "categorize")["categorized"] == 0
+    assert call(cl, "catalog")[0]["categories"] == ["Code review", "QA"]
+    assert call(cl, "show", "mcp:probe")["is_new"]
+    assert len(call(cl, "discover", "render")["sources"]) == 4
+    assert (
+        call(cl, "discover", "render", "--kind", "skill")["sources"][0]["name"]
+        == "skills.sh"
+    )
 
 
 def test_task_identity_and_bug_note(tmp_path):

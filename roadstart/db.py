@@ -59,7 +59,7 @@ CREATE TABLE IF NOT EXISTS usage (
 
 class Database:
     def __init__(self, path: Path | None = None):
-        from . import experience
+        from . import experience, management
 
         self.path = path or data_dir() / "roadstart.sqlite3"
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -92,6 +92,7 @@ class Database:
                 db.execute(
                     "ALTER TABLE evaluations ADD COLUMN original_feedback TEXT NOT NULL DEFAULT ''"
                 )
+            management.initialize(db)
             experience.initialize(db)
 
     @contextmanager
