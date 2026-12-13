@@ -21,6 +21,7 @@ from . import (
 )
 from .codex import CodexError
 from .db import Database
+from .messages import language, tr
 from .router import ProviderError, Router
 from .skill_scope import catalog_roots
 
@@ -162,13 +163,27 @@ def create_app(database=None, router_factory=Router):
 
     @app.middleware("http")
     async def local_only(request: Request, call_next):
+        preferred = request.headers.get("accept-language", "").lower().split(",")[0]
+        token = language.set("en" if preferred.startswith("en") else "ko")
+        try:
+            return await handle_local(request, call_next)
+        finally:
+            language.reset(token)
+
+    async def handle_local(request, call_next):
         if request.method not in {"GET", "HEAD", "OPTIONS"}:
             origin = request.headers.get("origin")
             if request.headers.get("x-roadstart") != "1" or (
                 origin and origin != str(request.base_url).rstrip("/")
             ):
                 return JSONResponse(
-                    {"detail": "로컬 Roadstart 화면 또는 CLI에서 요청해 주세요."}, 403
+                    {
+                        "detail": tr(
+                            "로컬 Roadstart 화면 또는 CLI에서 요청해 주세요.",
+                            "Use the local Roadstart dashboard or CLI.",
+                        )
+                    },
+                    403,
                 )
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -190,11 +205,19 @@ def create_app(database=None, router_factory=Router):
 
     @app.exception_handler(ProviderError)
     async def provider_error(request, exc):
-        return JSONResponse({"detail": f"Roadstart 요청 실패 · {exc}"}, exc.status)
+        return JSONResponse(
+            {
+                "detail": tr("Roadstart 요청 실패", "Roadstart request failed")
+                + f" · {exc}"
+            },
+            exc.status,
+        )
 
     @app.exception_handler(KeyError)
     async def missing(request, exc):
-        return JSONResponse({"detail": "항목을 찾을 수 없습니다."}, 404)
+        return JSONResponse(
+            {"detail": tr("항목을 찾을 수 없습니다.", "Item not found.")}, 404
+        )
 
     @app.get("/api/health")
     def health():
@@ -292,7 +315,12 @@ def create_app(database=None, router_factory=Router):
     @app.delete("/api/catalog/{ident:path}")
     def delete_tool(ident: str):
         if not ident.startswith("cli:"):
-            raise ValueError("Codex 도구는 카탈로그 갱신으로 관리합니다.")
+            raise ValueError(
+                tr(
+                    "Codex 도구는 카탈로그 갱신으로 관리합니다.",
+                    "Refresh the catalog to manage Codex tools.",
+                )
+            )
         with database.connect() as db:
             if not catalog.remove(db, ident):
                 raise KeyError(ident)
@@ -362,15 +390,29 @@ def create_app(database=None, router_factory=Router):
     def save_settings(payload: Settings):
         values = payload.model_dump(exclude_none=True)
         if "embed_model" in values and not values["embed_model"]:
-            raise ValueError("추천에 사용할 임베딩 모델을 입력해 주세요.")
+            raise ValueError(
+                tr(
+                    "추천에 사용할 임베딩 모델을 입력해 주세요.",
+                    "Enter an embedding model for recommendations.",
+                )
+            )
         if values.get("chat_model", config.CHAT_MODEL) != config.CHAT_MODEL:
             raise ValueError(
-                "추천과 CLI 요약에는 Gemini Hydrogen만 사용할 수 있습니다."
+                tr(
+                    "추천과 CLI 요약에는 Gemini Hydrogen만 사용할 수 있습니다.",
+                    "Recommendations and CLI summaries require Gemini Hydrogen.",
+                )
             )
         if "api_key" in values:
             key = values.pop("api_key")
             if os.getenv("OPENROUTER_API_KEY"):
-                raise HTTPException(409, "실행 환경의 OPENROUTER_API_KEY가 우선합니다.")
+                raise HTTPException(
+                    409,
+                    tr(
+                        "실행 환경의 OPENROUTER_API_KEY가 우선합니다.",
+                        "The OPENROUTER_API_KEY environment variable takes precedence.",
+                    ),
+                )
             config.save_key(key.strip())
         database.set_settings(values)
         return settings()

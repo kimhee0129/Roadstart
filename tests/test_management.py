@@ -96,7 +96,7 @@ def test_bad_batch_preserves_taxonomy(database, invalid):
         management.categorize(database, router, force=True)
     assert database.rows("SELECT * FROM tool_categories") == before
     router.key = ""
-    with pytest.raises(ProviderError, match="key"):
+    with pytest.raises(ProviderError, match="OpenRouter API"):
         management.categorize(database, router, force=True)
 
 

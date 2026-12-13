@@ -5,6 +5,7 @@ from collections import defaultdict
 from urllib.parse import urlencode
 
 from .db import now
+from .messages import tr
 from .router import ProviderError
 
 CATEGORY_BATCH = 24
@@ -133,7 +134,12 @@ def metadata(db):
 
 def _validate_labels(reply, expected, vocabulary):
     """Validate an entire batch before replacing any existing assignments."""
-    error = ProviderError("Hydrogen returned invalid tool categories.")
+    error = ProviderError(
+        tr(
+            "Hydrogen의 카테고리 응답 형식을 확인해 주세요.",
+            "Hydrogen returned invalid tool categories.",
+        )
+    )
     tools = reply.get("tools") if isinstance(reply, dict) else None
     if not isinstance(tools, list) or len(tools) != len(expected):
         raise error
@@ -163,7 +169,12 @@ def categorize(database, router, *, force=False, tool_id=None, limit=None):
     if limit is not None and (type(limit) is not int or limit < 1):
         raise ValueError("limit must be positive.")
     if not _classification.acquire(blocking=False):
-        raise ValueError("Categorization is already in progress.")
+        raise ValueError(
+            tr(
+                "이미 카테고리를 분류 중입니다.",
+                "Categorization is already in progress.",
+            )
+        )
     try:
         with database.connect() as db:
             labels = _category_rows(db)
@@ -179,7 +190,13 @@ def categorize(database, router, *, force=False, tool_id=None, limit=None):
         vocabulary = {c.casefold(): c for names in labels.values() for c in names}
         pending = [t for t in tools if force or t["id"] not in labels]
         if pending and not router.key:
-            raise ProviderError("Set the OpenRouter API key to categorize tools.", 503)
+            raise ProviderError(
+                tr(
+                    "자동 분류를 사용하려면 OpenRouter API 키를 연결해 주세요.",
+                    "Set the OpenRouter API key to categorize tools.",
+                ),
+                503,
+            )
         work = pending[:limit]
         count = 0
         for start in range(0, len(work), CATEGORY_BATCH):

@@ -6,6 +6,7 @@ import math
 import random
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from datetime import UTC, datetime
 from decimal import Decimal
 from email.utils import parsedate_to_datetime
@@ -14,6 +15,7 @@ import httpx
 
 from .billing import record_usage
 from .config import CHAT_MODEL, api_key, embedding_model
+from .messages import tr
 
 
 class ProviderError(RuntimeError):
@@ -26,9 +28,12 @@ class ProviderHTTPError(ProviderError):
     def __init__(self, status, retry_after=None):
         message = f"OpenRouter HTTP {status}"
         if status == 429:
-            message += " · 요청 한도에 도달했습니다."
+            message += tr(" · 요청 한도에 도달했습니다.", " · Rate limit reached.")
         if retry_after is not None:
-            message += f" {math.ceil(retry_after)}초 후 다시 시도해 주세요."
+            message += tr(
+                f" {math.ceil(retry_after)}초 후 다시 시도해 주세요.",
+                f" Retry in {math.ceil(retry_after)} seconds.",
+            )
         super().__init__(message, status)
 
 
@@ -57,7 +62,11 @@ class Router:
     def request(self, path, payload, operation):
         if not self.key or not self.key.strip():
             raise ProviderError(
-                "설정에서 OpenRouter API 키를 연결해 주세요.", status=503
+                tr(
+                    "설정에서 OpenRouter API 키를 연결해 주세요.",
+                    "Add an OpenRouter API key in Settings.",
+                ),
+                status=503,
             )
         try:
             with httpx.Client(
@@ -88,7 +97,10 @@ class Router:
                             )
                         if attempt >= 1:
                             raise ProviderError(
-                                "OpenRouter 응답 시간이 초과됐습니다. 잠시 후 다시 시도해 주세요.",
+                                tr(
+                                    "OpenRouter 응답 시간이 초과됐습니다. 잠시 후 다시 시도해 주세요.",
+                                    "OpenRouter timed out. Try again shortly.",
+                                ),
                                 504,
                             ) from None
                     else:
@@ -119,7 +131,10 @@ class Router:
                             )
                             if not isinstance(status, int) or not 400 <= status <= 599:
                                 raise ProviderError(
-                                    "OpenRouter가 요청 처리 중 오류를 반환했습니다."
+                                    tr(
+                                        "OpenRouter가 요청 처리 중 오류를 반환했습니다.",
+                                        "OpenRouter could not process the request.",
+                                    )
                                 )
                         retry_after = retry_after_seconds(
                             response.headers.get("retry-after")
@@ -142,7 +157,10 @@ class Router:
                     time.sleep(delay)
         except (httpx.HTTPError, ValueError, TypeError) as exc:
             raise ProviderError(
-                f"OpenRouter 응답 오류 ({type(exc).__name__})"
+                tr(
+                    f"OpenRouter 응답 오류 ({type(exc).__name__})",
+                    f"OpenRouter response error ({type(exc).__name__})",
+                )
             ) from None
 
     def key_spend(self):
@@ -167,7 +185,10 @@ class Router:
             }
         except (httpx.HTTPError, ValueError, TypeError, KeyError, ArithmeticError):
             raise ProviderError(
-                "OpenRouter에서 이 키의 누적 비용을 조회할 수 없습니다."
+                tr(
+                    "OpenRouter에서 이 키의 누적 비용을 조회할 수 없습니다.",
+                    "Could not retrieve spending for this OpenRouter key.",
+                )
             ) from None
 
     def chat(self, instruction, data, operation):
@@ -197,7 +218,10 @@ class Router:
             return answer
         except (IndexError, KeyError, TypeError, ValueError):
             raise ProviderError(
-                "OpenRouter가 유효한 JSON 객체를 반환하지 않았습니다."
+                tr(
+                    "OpenRouter가 유효한 JSON 객체를 반환하지 않았습니다.",
+                    "OpenRouter returned an invalid JSON object.",
+                )
             ) from None
 
     def embed(self, texts):
@@ -222,7 +246,10 @@ class Router:
             return vectors
         except (KeyError, TypeError, ValueError):
             raise ProviderError(
-                "OpenRouter 임베딩 응답 형식을 확인해 주세요."
+                tr(
+                    "OpenRouter 임베딩 응답 형식을 확인해 주세요.",
+                    "OpenRouter returned invalid embeddings.",
+                )
             ) from None
 
     def embed_documents(self, texts):
@@ -239,9 +266,10 @@ class Router:
                 with ThreadPoolExecutor(max_workers=4) as pool:
                     for offset in range(start + 1, len(texts), 4):
                         group = texts[offset : offset + 4]
-                        yield (
-                            offset,
-                            list(pool.map(lambda t: self.embed([t])[0], group)),
-                        )
+                        futures = [
+                            pool.submit(copy_context().run, self.embed, [t])
+                            for t in group
+                        ]
+                        yield offset, [future.result()[0] for future in futures]
                 return
             yield start, vectors

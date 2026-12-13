@@ -9,6 +9,7 @@ from collections import defaultdict
 from . import experience
 from .db import encode, now, touch_session
 from .history import can_evaluate, experiences
+from .messages import tr
 from .router import ProviderError
 from .skill_scope import unavailable
 
@@ -184,7 +185,9 @@ def semantic(database, router, rows, notes, query, scores=None):
     target = router.embed([query])[0]
     target_norm = math.hypot(*target)
     if not target_norm or not math.isfinite(target_norm):
-        raise ProviderError("Invalid query embedding.")
+        raise ProviderError(
+            tr("요청 임베딩이 올바르지 않습니다.", "Invalid query embedding.")
+        )
     # Providers can change dimensions under the same model ID. Rebuild only
     # old rows, once. Never retry malformed vectors returned by this request.
     stale = [
@@ -203,7 +206,10 @@ def semantic(database, router, rows, notes, query, scores=None):
         length = math.hypot(*v)
         if len(v) != len(target) or not length or not math.isfinite(length):
             raise ProviderError(
-                "Invalid document embedding or incompatible dimensions."
+                tr(
+                    "도구 임베딩이 잘못되었거나 차원이 일치하지 않습니다.",
+                    "Invalid document embedding or incompatible dimensions.",
+                )
             )
         return sum(x * y for x, y in zip(v, target)) / (target_norm * length)
 
@@ -227,7 +233,10 @@ def _confidence(entry, count):
     score = entry.get("confidence")
     if type(score) is not int or not 0 <= score <= 100:
         raise ProviderError(
-            "Hydrogen must return an integer confidence between 0 and 100."
+            tr(
+                "Hydrogen의 해결 가능성 점수는 0에서 100 사이의 정수여야 합니다.",
+                "Hydrogen must return an integer confidence between 0 and 100.",
+            )
         )
     return score
 
@@ -327,9 +336,21 @@ def recommend(database, router, query, session_id, project, cwd="", task_id=None
             by_note.append(ident)
     groups = [exact, words, by_note]
     if not router.key:
-        raise ProviderError("설정에서 OpenRouter API 키를 연결해 주세요.", status=503)
+        raise ProviderError(
+            tr(
+                "설정에서 OpenRouter API 키를 연결해 주세요.",
+                "Add an OpenRouter API key in Settings.",
+            ),
+            status=503,
+        )
     if not router.embed_model or not router.chat_model:
-        raise ProviderError("Both embeddings and Hydrogen are required.", status=503)
+        raise ProviderError(
+            tr(
+                "임베딩과 Hydrogen이 모두 필요합니다.",
+                "Both embeddings and Hydrogen are required.",
+            ),
+            status=503,
+        )
     values = {}
     if tools:
         groups.append(
@@ -368,7 +389,12 @@ def recommend(database, router, query, session_id, project, cwd="", task_id=None
             PROMPT, {"task": query, "candidates": payload}, "recommend"
         )
         if not isinstance(answer.get("ranking"), list):
-            raise ProviderError("Hydrogen 추천 목록의 응답 형식을 확인해 주세요.")
+            raise ProviderError(
+                tr(
+                    "Hydrogen 추천 목록의 응답 형식을 확인해 주세요.",
+                    "Hydrogen returned an invalid recommendation list.",
+                )
+            )
         seen = set()
         for entry in answer["ranking"]:
             if not isinstance(entry, dict):
@@ -404,7 +430,12 @@ def recommend(database, router, query, session_id, project, cwd="", task_id=None
             if len(ranking) >= 5:
                 break
         if answer["ranking"] and not ranking:
-            raise ProviderError("Hydrogen 응답에 유효한 카탈로그 도구가 없습니다.")
+            raise ProviderError(
+                tr(
+                    "Hydrogen 응답에 유효한 카탈로그 도구가 없습니다.",
+                    "Hydrogen returned no valid catalog tools.",
+                )
+            )
     mode = "openrouter" if candidates else "empty"
     for entry in ranking:
         preferences = [

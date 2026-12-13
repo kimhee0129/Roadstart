@@ -14,6 +14,7 @@ from pathlib import Path
 import yaml
 
 from . import __version__
+from .messages import tr
 from .plugin_skills import PluginSkills
 from .skill_scope import repository_skill_id, skill_root
 
@@ -31,7 +32,12 @@ def connection():
         or shutil.which("codex")
     )
     if not binary:
-        raise CodexError("Codex 실행 파일을 찾을 수 없습니다.")
+        raise CodexError(
+            tr(
+                "Codex 실행 파일을 찾을 수 없습니다.",
+                "Could not find the Codex executable.",
+            )
+        )
     proc = subprocess.Popen(
         [binary, "app-server", "--listen", "stdio://"],
         stdin=subprocess.PIPE,
@@ -69,9 +75,19 @@ def connection():
             try:
                 msg = messages.get(timeout=max(0, deadline - time.monotonic()))
             except queue.Empty:
-                raise CodexError(f"Codex {method} 응답 시간이 초과됐습니다.") from None
+                raise CodexError(
+                    tr(
+                        f"Codex {method} 응답 시간이 초과됐습니다.",
+                        f"Codex timed out during {method}.",
+                    )
+                ) from None
             if msg is None:
-                raise CodexError(f"Codex가 {method} 처리 중 종료됐습니다.")
+                raise CodexError(
+                    tr(
+                        f"Codex가 {method} 처리 중 종료됐습니다.",
+                        f"Codex exited during {method}.",
+                    )
+                )
             if "method" in msg:
                 if "id" in msg:
                     send(
@@ -151,7 +167,9 @@ def inventory(cwd):
 def skills(call, cwd, keep_prefixes, keep_paths):
     entries = call("skills/list", {"cwds": [cwd], "forceReload": True})["data"]
     if not entries:
-        raise CodexError("스킬 목록을 읽지 못했습니다.")
+        raise CodexError(
+            tr("스킬 목록을 읽지 못했습니다.", "Could not read the skill list.")
+        )
     result, notes = [], []
     for entry in entries:
         keep_paths.update(e["path"] for e in entry.get("errors", []) if e.get("path"))
@@ -206,7 +224,10 @@ def plugins(call, cwd, keep_prefixes, keep_paths):
             except CodexError:
                 keep_prefixes.add(f"skill:{plugin['id']}/")
                 warnings.append(
-                    f"Skill: {plugin['name']}의 스킬 상세 조회에 실패했습니다."
+                    tr(
+                        f"Skill: {plugin['name']}의 스킬 상세 조회에 실패했습니다.",
+                        f"Skill: Could not read skill details for {plugin['name']}.",
+                    )
                 )
                 detail = {}
             for skill in detail.get("skills", []):
@@ -247,7 +268,12 @@ def plugins(call, cwd, keep_prefixes, keep_paths):
     errors = result.get("marketplaceLoadErrors", [])
     if errors:
         keep_prefixes.update(("plugin:", "skill:"))
-        warnings.append("Skill: 일부 플러그인 스킬 목록을 확인하지 못했습니다.")
+        warnings.append(
+            tr(
+                "Skill: 일부 플러그인 스킬 목록을 확인하지 못했습니다.",
+                "Skill: Some plugin skill lists could not be loaded.",
+            )
+        )
     return rows, warnings + [f"Plugin: {e['message']}" for e in errors]
 
 
@@ -275,7 +301,12 @@ def servers(call, cwd, keep_prefixes, keep_paths):
                 "version": info.get("version"),
             }
             if server.get("toolsError"):
-                notes.append(f"MCP {name}: 함수 목록을 가져오지 못했습니다.")
+                notes.append(
+                    tr(
+                        f"MCP {name}: 함수 목록을 가져오지 못했습니다.",
+                        f"MCP {name}: Could not load the function list.",
+                    )
+                )
                 native["incomplete"] = True
             rows.append(
                 item(

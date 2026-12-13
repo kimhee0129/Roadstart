@@ -1,4 +1,5 @@
 from .db import now, touch_session
+from .messages import tr
 
 
 def can_evaluate(tool_id):
@@ -14,14 +15,29 @@ def can_evaluate(tool_id):
 
 def require_evaluable(tool_id):
     if not can_evaluate(tool_id):
-        raise ValueError("Roadstart 자체는 평가 대상으로 지정할 수 없습니다.")
+        raise ValueError(
+            tr(
+                "Roadstart 자체는 평가 대상으로 지정할 수 없습니다.",
+                "Roadstart cannot evaluate itself.",
+            )
+        )
 
 
 def validate_feedback(author, guidance, original_feedback):
     if original_feedback and author != "user":
-        raise ValueError("사용자 의견만 원문을 별도로 보관할 수 있습니다.")
+        raise ValueError(
+            tr(
+                "사용자 의견만 원문을 별도로 보관할 수 있습니다.",
+                "Only user feedback can include original wording.",
+            )
+        )
     if author == "user" and guidance:
-        raise ValueError("사용자 의견에는 선택 기준을 추가하지 마세요.")
+        raise ValueError(
+            tr(
+                "사용자 의견에는 선택 기준을 추가하지 마세요.",
+                "Omit agent guidance from user feedback.",
+            )
+        )
 
 
 def evaluate(
@@ -42,16 +58,31 @@ def evaluate(
     require_evaluable(tool_id)
     validate_feedback(author, guidance, original_feedback)
     if scope == "preference" and author != "user":
-        raise ValueError("지속 선호는 사용자가 직접 표현한 의견에만 적용합니다.")
+        raise ValueError(
+            tr(
+                "지속 선호는 사용자가 직접 표현한 의견에만 적용합니다.",
+                "Only explicit user feedback can be a lasting preference.",
+            )
+        )
     if author != "agent" and bug_note:
-        raise ValueError("버그 메모는 에이전트 평가에만 추가할 수 있습니다.")
+        raise ValueError(
+            tr(
+                "버그 메모는 에이전트 평가에만 추가할 수 있습니다.",
+                "Only agent evaluations can include bug notes.",
+            )
+        )
     stamp = now()
     context = " ".join(context.split())
     task_id = " ".join((task_id or "").split())
     with database.connect() as db:
         db.execute("BEGIN IMMEDIATE")
         if not db.execute("SELECT 1 FROM tools WHERE id=?", (tool_id,)).fetchone():
-            raise ValueError("카탈로그에 등록된 도구를 선택해 주세요.")
+            raise ValueError(
+                tr(
+                    "카탈로그에 등록된 도구를 선택해 주세요.",
+                    "Select a registered tool.",
+                )
+            )
         if scope == "task" and not task_id:
             # Bind both authors to the current task when possible. User notes
             # predating a recommendation retain their legacy session scope.
@@ -138,7 +169,12 @@ def change_experience(
             require_evaluable(row["tool_id"])
             validate_feedback(row["author"], guidance, original_feedback)
             if row["author"] != "agent" and bug_note:
-                raise ValueError("버그 메모는 에이전트 평가에만 추가할 수 있습니다.")
+                raise ValueError(
+                    tr(
+                        "버그 메모는 에이전트 평가에만 추가할 수 있습니다.",
+                        "Only agent evaluations can include bug notes.",
+                    )
+                )
             if guidance is None:
                 guidance = row["guidance"] if row["feedback"] == feedback else ""
             if bug_note is None:

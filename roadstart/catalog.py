@@ -7,6 +7,7 @@ from pathlib import Path
 
 from . import codex
 from .db import encode, now
+from .messages import tr
 from .router import ProviderError
 from .skill_scope import unavailable
 
@@ -85,7 +86,12 @@ def remove(db, ident):
 
 def refresh(database, cwd):
     if not SYNC_LOCK.acquire(blocking=False):
-        raise ValueError("이미 카탈로그를 갱신하고 있습니다.")
+        raise ValueError(
+            tr(
+                "이미 카탈로그를 갱신하고 있습니다.",
+                "A catalog refresh is already in progress.",
+            )
+        )
     try:
         groups, warnings, keep_prefixes, keep_paths = codex.inventory(cwd)
         if not groups:
@@ -193,13 +199,28 @@ def command_spec(name, text):
 def register(database, name, router):
     name = name.strip()
     if not COMMAND.fullmatch(name):
-        raise ValueError("인수 없이 설치된 CLI의 이름을 입력해 주세요.")
+        raise ValueError(
+            tr(
+                "인수 없이 설치된 CLI의 이름을 입력해 주세요.",
+                "Enter the installed CLI name without arguments.",
+            )
+        )
     binary = shutil.which(name)
     if not binary:
-        raise ValueError(f"PATH에서 {name} 실행 파일을 찾을 수 없습니다.")
+        raise ValueError(
+            tr(
+                f"PATH에서 {name} 실행 파일을 찾을 수 없습니다.",
+                f"Could not find {name} on PATH.",
+            )
+        )
     help_text = read_help(binary, ["--help"]) or read_help(binary, ["-h"])
     if not help_text:
-        raise ValueError(f"{name}의 도움말을 읽을 수 없습니다.")
+        raise ValueError(
+            tr(
+                f"{name}의 도움말을 읽을 수 없습니다.",
+                f"Could not read help for {name}.",
+            )
+        )
     pages = [command_spec(name, help_text)]
     for sub in list(dict.fromkeys(subcommands(help_text)))[:10]:
         if detail := read_help(binary, [sub, "--help"]):

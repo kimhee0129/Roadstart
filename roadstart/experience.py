@@ -4,6 +4,7 @@ import json
 
 from .db import encode, now, touch_session
 from .history import can_evaluate, require_evaluable
+from .messages import tr
 from .router import ProviderError
 
 
@@ -142,7 +143,12 @@ def _review(router, tool_id, rows):
         )
         summary = reply.get("summary") if isinstance(reply, dict) else None
         if not isinstance(summary, str) or not 1 <= len(summary.strip()) <= 2000:
-            raise ProviderError("Hydrogen returned an invalid experience summary.")
+            raise ProviderError(
+                tr(
+                    "Hydrogen의 평가 요약 형식을 확인해 주세요.",
+                    "Hydrogen returned an invalid experience summary.",
+                )
+            )
         summary = summary.strip()
         batch = []
         size = 0
@@ -175,7 +181,11 @@ def consolidate(database, router, tool_id=None):
             continue
         if not router.key:
             raise ProviderError(
-                "Set the OpenRouter API key to review evaluations.", 503
+                tr(
+                    "평가를 정리하려면 OpenRouter API 키를 연결해 주세요.",
+                    "Set the OpenRouter API key to review evaluations.",
+                ),
+                503,
             )
         summary = _review(router, ident, rows)
         source_ids = [r["id"] for r in rows]
