@@ -1,5 +1,6 @@
 import json
 import os
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -226,22 +227,40 @@ def create_app(database=None, router_factory=Router):
     @app.get("/api/overview")
     def overview():
         with database.connect() as db:
+            db.execute("BEGIN")
             roots = sorted({str(path) for path in catalog_roots(db).values() if path})
             counts = {
                 r[0]: r[1]
                 for r in db.execute("SELECT kind,count(*) FROM tools GROUP BY kind")
             }
             calls = billing.usage_totals(db)
-            totals = dict(
-                db.execute("""SELECT (SELECT count(*) FROM sessions) AS sessions,
-                (SELECT count(*) FROM recommendations) AS recommendations,(SELECT count(*) FROM evaluations) AS evaluations""").fetchone()
-            )
+            # Daily counts reflect the latest edit of each existing record.
+            # Uses have an immutable creation timestamp even if their outcome changes.
+            today = datetime.now(UTC).date()
+            days = [(today - timedelta(days=i)).isoformat() for i in range(13, -1, -1)]
+            totals = {}
+            activity = {}
+            for name, table, column in (
+                ("sessions", "sessions", "updated"),
+                ("recommendations", "recommendations", "updated"),
+                ("uses", "tool_uses", "created"),
+                ("evaluations", "evaluations", "updated"),
+            ):
+                totals[name] = db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+                counts_by_day = dict(
+                    db.execute(
+                        f"SELECT date({column}), count(*) FROM {table} WHERE {column} >= ? GROUP BY 1",
+                        (days[0],),
+                    )
+                )
+                activity[name] = [counts_by_day.get(day, 0) for day in days]
         return {
             "counts": counts,
             "workspaces": roots,
             "usage": calls,
             "key_set": bool(config.api_key()),
             **totals,
+            "activity": {"days": days, **activity},
             "last_sync": database.settings().get("last_sync"),
             "recent_sessions": history.sessions(database)[:5],
             "version": __version__,

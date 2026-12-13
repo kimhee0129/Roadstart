@@ -12,6 +12,35 @@ def call(cl, *args):
     return cl.request(method, "/api/" + path, json=body).raise_for_status().json()
 
 
+def test_workspace_counts_each_record_once_and_fills_missing_days(tmp_path):
+    db = Database(tmp_path / "activity.db")
+    seed(db, "demo")
+    cl = client(db)
+    for outcome in ("partial", "success"):
+        call(
+            cl,
+            "use",
+            "mcp:demo",
+            "--session",
+            "today",
+            "--task",
+            "test",
+            "--outcome",
+            outcome,
+        )
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO sessions VALUES ('old', 'demo', '2001-01-01T00:00:00Z')"
+        )
+    summary = call(cl, "status")
+    assert summary["uses"] == 1
+    assert summary["sessions"] == 2
+    assert len(summary["activity"]["days"]) == 14
+    assert summary["activity"]["sessions"] == [0] * 13 + [1]
+    assert summary["activity"]["uses"] == [0] * 13 + [1]
+    assert summary["activity"]["evaluations"] == [0] * 14
+
+
 def test_codex_owns_upgrades(tmp_path):
     db = Database(tmp_path / "versions.db")
     cl = client(db)
