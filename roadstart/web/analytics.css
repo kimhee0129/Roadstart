@@ -599,6 +599,7 @@
   padding-top: 16px;
   border-top: 1px solid var(--line);
 }
+.preference-flow .empty-step,
 .preference-flow a {
   display: flex;
   align-items: center;
@@ -628,6 +629,7 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 6px;
   }
+  .preference-flow .empty-step,
   .preference-flow a {
     justify-content: space-between;
   }

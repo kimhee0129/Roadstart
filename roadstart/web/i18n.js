@@ -207,9 +207,13 @@ const strings = {
   proposed: ["시험 후보 제안", "Trials suggested"],
   discoveryList: ["외부 탐색 제안", "Discovery suggested"],
   prefsList: ["선호 참고", "With preferences"],
+  savedPreferences: ["저장한 선호", "Saved preferences"],
   explained: ["선호 반영 설명", "With explanations"],
   preferenceFlow: ["사용자 선호가 담긴 추천", "Preferences in recommendations"],
-  suppliedCount: ["선호가 전달된 작업", "Tasks with preferences"],
+  suppliedCount: [
+    "추천에 선호가 기록된 작업",
+    "Tasks with preferences on ranked tools",
+  ],
   explainedCount: [
     "Hydrogen이 영향을 설명한 작업",
     "Tasks with an explanation from Hydrogen",

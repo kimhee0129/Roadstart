@@ -674,6 +674,14 @@ async function perform(action, id, data) {
     historyFilters.sessions = { term: "", filter: id };
     return;
   }
+  if (action === "show-preferences") {
+    historyFilters.evaluations = {
+      term: "",
+      author: "user",
+      type: "preference",
+    };
+    return;
+  }
   if (action === "filter-kind" || action === "filter-activity") {
     tab = action === "filter-kind" ? id : "all";
     category = "";

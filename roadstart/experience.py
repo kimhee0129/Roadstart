@@ -365,7 +365,8 @@ def stats(database):
         # explanation can also say that a preference did not change the rank.
         preference_context = dict(
             db.execute("""
-            SELECT count(*) AS supplied,coalesce(sum(explained),0) AS explained
+            SELECT count(*) AS supplied,coalesce(sum(explained),0) AS explained,
+                   (SELECT count(*) FROM evaluations WHERE author='user' AND scope='preference') AS saved
             FROM (
                 SELECT r.session_id,r.task_id,
                        max(trim(coalesce(json_extract(j.value,'$.preference_effect'),''))<>'') AS explained

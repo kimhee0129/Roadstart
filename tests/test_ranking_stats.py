@@ -145,4 +145,5 @@ def test_preference_context_is_not_inferred_impact(database):
     assert experience.stats(database)["preference_context"] == {
         "supplied": 2,
         "explained": 1,
+        "saved": 0,
     }

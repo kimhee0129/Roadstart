@@ -100,10 +100,15 @@ function comparisonSummary(method, { changed, compared, examples }, selected) {
 }
 
 function preferenceFlow(context) {
-  if (!context?.supplied) return "";
-  const step = (key, count, filter) =>
-    `<a href="#sessions" data-action="history" data-id="${filter}"><span>${t(key)}</span><strong>${number(count)}</strong></a>`;
+  if (!context?.supplied && !context?.saved) return "";
+  const step = (key, count, filter) => {
+    const content = `<span>${t(key)}</span><strong>${number(count)}</strong>`;
+    return count
+      ? `<a href="#sessions" data-action="history" data-id="${filter}">${content}</a>`
+      : `<span class="empty-step">${content}</span>`;
+  };
   return `<div class="preference-flow" aria-label="${t("preferenceFlow")}">
+    ${context.saved ? `<a href="#evaluations" data-action="show-preferences">${t("savedPreferences")}<strong>${number(context.saved)}</strong>${icon("arrow-up-right")}</a>` : ""}
     ${step("suppliedCount", context.supplied, "prefsList")}
     ${icon("arrow-right")}${step("explainedCount", context.explained, "explained")}
     ${context.explained < context.supplied ? `<span class="meta">${t("preferenceHelp")}</span>` : ""}
@@ -119,8 +124,8 @@ function compareRankings(data) {
     "Search and Hydrogen top picks",
   );
   if (!methods.length) {
-    if (!data.recommended_tasks) return "";
-    return `<section class="panel block pick-comparison"><h2>${title}</h2><p class="sub">${label("검색과 Hydrogen의 1위가 모두 기록되면 여기서 비교할 수 있습니다.", "Comparisons appear once a task has both a search and a Hydrogen top pick.")}</p></section>`;
+    if (!data.recommended_tasks) return preferenceFlow(data.preference_context);
+    return `<section class="panel block pick-comparison"><h2>${title}</h2><p class="sub">${label("검색과 Hydrogen의 1위가 모두 기록되면 여기서 비교할 수 있습니다.", "Comparisons appear once a task has both a search and a Hydrogen top pick.")}</p>${preferenceFlow(data.preference_context)}</section>`;
   }
   return `<section class="panel block pick-comparison">
     <div class="section-head"><h2>${title}</h2>
