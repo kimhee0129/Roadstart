@@ -1,4 +1,4 @@
-import { language, t } from "./i18n.js";
+import { language, number, t } from "./i18n.js";
 export const esc = (value = "") =>
   String(value ?? "").replace(
     /[&<>"']/g,
@@ -94,13 +94,21 @@ export function problem(err) {
   } else notice(err.message, true);
 }
 export function sessionRow(s) {
-  return row(
-    "session",
-    s.id,
-    s.latest_query || s.project || s.id,
-    `${s.project || "Codex"} · ${date(s.updated)} · ${t("recommendCount")} ${s.queries} · ${t("evalCount")} ${s.evaluations}`,
-    "messages-square",
-  );
+  const query = s.latest_query || s.project || s.id;
+  const elapsed = (Date.now() - Date.parse(s.updated)) / 60000;
+  const timestamp =
+    elapsed >= 0 && elapsed < 1440
+      ? new Intl.RelativeTimeFormat(language, { numeric: "auto" }).format(
+          -Math.floor(elapsed < 60 ? elapsed : elapsed / 60),
+          elapsed < 60 ? "minute" : "hour",
+        )
+      : date(s.updated);
+  return `<button class="row session-row" data-action="session" data-id="${esc(s.id)}" title="${esc(query)}">
+  <span class="tool-icon">${icon("messages-square")}</span>
+  <span class="grow"><span class="title">${esc(query)}</span>
+  <span class="meta ellipsis">${esc(s.project || "Codex")} · ${t("recommendCount")} ${number(s.queries)} · ${t("evalCount")} ${number(s.evaluations)}</span></span>
+  <time title="${date(s.updated)}" datetime="${esc(s.updated)}">${timestamp}</time>
+ </button>`;
 }
 export const kindTag = (kind) =>
   `<span class="type">${esc(names[kind] || kind)}</span>`;

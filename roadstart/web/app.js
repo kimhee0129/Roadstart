@@ -1,3 +1,5 @@
+import { dashboard } from "./workspace.js";
+import { drawHorizon } from "./horizon.js";
 import { decision, selectRanking } from "./decision.js";
 import { language, setLanguage, t, number } from "./i18n.js";
 import { showTool } from "./tool-detail.js";
@@ -17,7 +19,6 @@ import {
   names,
   notice,
   problem,
-  row,
   sessionRow,
 } from "./ui.js";
 
@@ -145,45 +146,23 @@ function responseBox() {
 }
 async function overview() {
   const data = await api("overview");
-  const total = Object.values(data.counts).reduce((a, b) => a + b, 0);
-  const stats = [
-    [t("tools"), total],
-    [t("sessions"), data.sessions],
-    [t("recommendations"), data.recommendations],
-    [t("evaluations"), data.evaluations],
-  ];
-  return (
-    head(t("workspace"), t("workspaceIntro"), syncButton()) +
-    syncStatus() +
-    `
-  <section class="panel query-panel"><h2>${icon("compass")}${t("recommend")}</h2><form id="recommend-form">
-  ${workspacePicker(data.workspaces)}
-  <input name="query" aria-label="${t("task")}" placeholder="${t("taskHint")}" maxlength="4000" required value="${esc(lastQuery)}">
-  <button class="inline primary" ${advisePending ? "disabled" : ""}>${advisePending ? t("finding") : t("getTools")}${icon("arrow-up-right")}</button></form>
-  <p class="meta">${data.key_set ? `Hydrogen · <a href="#settings">${t("costs")}</a>` : `<a href="#settings">${t("connect")}</a>`}</p></section>
-  ${responseBox()}<section class="stats panel" aria-label="${t("workspaceStats")}">${stats.map(([n, v]) => `<div class="stat"><div>${n}</div><strong>${number(v)}</strong></div>`).join("")}</section>
-  <div class="split"><section class="panel block"><div class="section-head"><h2>${t("recent")}</h2><a href="#sessions">${t("allSessions")}</a></div>
-  ${data.recent_sessions.length ? data.recent_sessions.map(sessionRow).join("") : empty(t("noHistory"))}</section>
-  <section class="panel block"><div class="section-head"><h2>${t("toolCatalog")}</h2><a href="#catalog">${t("allTools")}</a></div>
-  ${Object.entries(names)
-    .map(([k, v]) =>
-      row(
-        "filter-kind",
-        k,
-        v,
-        {
-          cli: t("cliInfo"),
-          mcp: t("mcpInfo"),
-          skill: t("skillsInfo"),
-          plugin: t("pluginInfo"),
-        }[k],
-        glyph[k],
-        `<span class="value">${data.counts[k] || 0}</span>`,
-      ),
-    )
-    .join("")}
-  <p class="meta status-line">${t("lastSync")} · ${date(data.last_sync)}</p></section></div>`
-  );
+  const picker = workspacePicker(data.workspaces);
+  return `<section class="horizon">
+  <canvas aria-hidden="true" id="sky"></canvas>
+  <div class="focus-area">
+  <h1>${t("ask")}</h1>
+  <form id="recommend-form">
+    <div class="command">
+     ${icon("search")}
+     <input name="query" aria-label="${t("task")}" placeholder="${t("taskHint")}" maxlength="4000" required pattern=".*\\S.*" value="${esc(lastQuery)}" autocomplete="off" ${advisePending ? "readonly" : ""}>
+     <button class="inline primary" ${advisePending ? "disabled" : ""}>${advisePending ? t("finding") : t("getTools")}${icon("arrow-right")}</button>
+    </div>
+    <div class="query-options">
+    ${picker ? `<label class="project-select">${icon("folder")}${picker}</label>` : ""}
+    ${data.key_set ? `<span class="model-name">${icon("spark")}Hydrogen</span><a href="#settings">${t("costs")}${icon("arrow-up-right")}</a>` : `<a href="#settings">${t("connect")}${icon("arrow-up-right")}</a>`}
+    </div>
+  </form></div></section>
+  ${responseBox()}${syncStatus()}${dashboard(data, syncButton())}`;
 }
 const statuses = {
   allActivity: () => true,
@@ -393,6 +372,7 @@ async function render() {
     const html = await screens[current]();
     if (seq === ticket) {
       content.innerHTML = html;
+      if (current === "overview") drawHorizon(document.querySelector("#sky"));
       document.title = t(current) + " · Roadstart";
     }
   } catch (err) {
@@ -555,6 +535,7 @@ document.addEventListener("click", (e) => {
   if (b && !b.disabled) perform(b.dataset.action, b.dataset.id).catch(problem);
 });
 document.addEventListener("input", (e) => {
+  if (e.target.name === "query") lastQuery = e.target.value;
   if (e.target.id === "search") {
     needle = e.target.value;
     page = 0;
@@ -590,6 +571,9 @@ document.addEventListener("submit", async (e) => {
   try {
     if (form.id === "recommend-form") {
       advisePending = true;
+      submit.textContent = t("finding");
+      form.elements.query.readOnly = true;
+      if (form.elements.cwd) form.elements.cwd.disabled = true;
       recommendError = "";
       lastAnswer = null;
       lastQuery = values.query;

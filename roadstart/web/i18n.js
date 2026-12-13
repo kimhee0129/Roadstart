@@ -153,7 +153,15 @@ const strings = {
   ],
   recommend: ["도구 추천", "Find a tool"],
   task: ["작업 목적", "Task"],
-  taskHint: ["어떤 작업을 하시나요? (영어 권장)", "Describe your task"],
+  ask: ["어떤 작업을 하시나요?", "What are you working on?"],
+  taskHint: [
+    "작업에 맞는 도구를 찾아보세요",
+    "Describe a task to find the right tools",
+  ],
+  trend: [
+    "최근 14일 · 기록별 최종 갱신일 기준, 사용 기록은 최초 사용일 기준 (UTC)",
+    "Last 14 days by last update, or first use for tool usage (UTC)",
+  ],
   finding: ["찾는 중…", "Finding tools…"],
   getTools: ["추천받기", "Get recommendations"],
   costs: ["API 비용", "API costs"],

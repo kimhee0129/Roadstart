@@ -266,7 +266,9 @@ def test_trial_confidence_and_discovery(dashboard):
                 headers=headers,
                 json={"tool_id": "cli:python"},
             ).raise_for_status()
-            page.get_by_role("link", name="Evaluations").click()
+            page.get_by_role("navigation").get_by_role(
+                "link", name="Evaluations"
+            ).click()
             page.locator(".consolidated summary").click()
             page.get_by_text(
                 "Works well for rendering examples.", exact=True
