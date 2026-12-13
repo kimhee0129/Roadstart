@@ -2,62 +2,76 @@
 
 [한국어](README.ko.md) · [MIT license](LICENSE)
 
-> Be your Lodestar from the start of the road.
+*Be your Lodestar from the start of the road.*
 
-Roadstart helps Codex on Windows choose among installed CLIs, MCP servers, skills and plugins. It ranks candidates for a task, shows why their order changed and records what Codex actually used. Codex chooses and runs the tools. Roadstart never proxies execution or installs updates.
+Roadstart helps Codex choose among the CLIs, MCP servers, skills and plugins on your Windows PC.
 
-## Install or update
+“Which workflow sets `NODE_VERSION`?”
 
-Use Windows PowerShell, Python 3.11 or later, Codex for Windows and an OpenRouter key. From the repository root, run the following commands. On an existing installation, run `.\Scripts\stop.ps1` first and back up the data directory before installing. The service migrates the SQLite schema on startup and keeps existing records.
+Last time, Codex had to search twice because the first pass skipped the hidden `.github` directory. If Codex saved a note about what worked, Roadstart can suggest `rg --hidden` on the next similar task and explain why the flag matters.
+
+Codex decides what to run. You can open the dashboard to see what came up in search, why a tool moved up the list and what Codex actually used.
+
+![Roadstart dashboard with tool recommendations and recent sessions](docs/dashboard.png)
+
+## Get your first recommendation
+
+You'll need Windows, PowerShell, Python 3.11+, Codex and an OpenRouter API key. Run these commands from the repository root.
 
 ```powershell
 .\Scripts\install.ps1
-.\Scripts\start.ps1
+.\Scripts\start.ps1 -Open
 ```
 
-1. Open the [local dashboard](http://127.0.0.1:47327). Choose English or Korean and save the key in **Settings**. Alternatively run `roadstart settings --set-key` in a new PowerShell window.
-2. In the target project, run `roadstart sync` or use **Sync Codex** in the dashboard. Use `roadstart sync --cwd "C:\Projects\Example"` for a different project. Repository skills are scoped to their workspace.
-3. Register any trusted CLI individually with `roadstart add cli rg`, substituting its installed name. Registration runs the CLI's help commands. Roadstart does not scan PATH for tools.
-4. Run `roadstart categorize` or choose **Categorize** in **Catalog**. Hydrogen creates task categories and may assign several to a tool. By default only tools needing labels are processed. Use `--limit 24` to try one batch or `--force` to reclassify tools.
-5. Start a new Codex chat to load the installed skill and instructions.
+The installer creates an isolated Python environment, adds the CLI to your user PATH and installs the [Roadstart skill](roadstart/integration/SKILL.md) with a managed section in your Codex `AGENTS.md`. Use `-NoPath` on the install script to skip the PATH change.
 
-**Model costs.** Recommendations require both Gemini Hydrogen (`~google/gemini-hydrogen-latest`) and embeddings (default `google/gemini-embedding-2`). A blank embedding setting from 0.1 uses this default. The first recommendation or an embedding model change can trigger many billable indexing requests. Roadstart reuses cached vectors for unchanged content. If a required model fails, the request reports an error and retains the last successful result.
+1. Open [Settings](http://127.0.0.1:47327/#settings) and save your OpenRouter key. The dashboard supports English and Korean. You can also run `roadstart settings --set-key` in a new PowerShell window.
+2. Open a **new PowerShell window** in the project you want to work on. Run `roadstart sync` to load its Codex tools. Project skills are available only in their own workspace.
+3. If you have ripgrep installed, run `roadstart add cli rg`. Register each trusted CLI by name. Registration runs its help commands and may send excerpts to OpenRouter.
+4. Start a **new Codex chat** in the project and ask a question about your code. Open [Sessions](http://127.0.0.1:47327/#sessions) to see the recommendation, or try a task directly in the [dashboard](http://127.0.0.1:47327/).
 
-## Follow one task
+**API costs.** Recommendations require Gemini Hydrogen and embeddings through OpenRouter. The first request can make many billable calls to index your catalog. Roadstart reuses unchanged vectors. Changing the embedding model rebuilds the index on the next request.
 
-In Codex the CLI reads the chat ID. Outside Codex supply `--session` on each recommendation, use and evaluation. Give each distinct task a unique `--task` ID within the chat. Reuse that ID across retries and follow-up reports. Without `--task`, `recommend` returns a `task_id` derived from the query.
+## Explore the dashboard
+
+| Dashboard | What you can learn |
+| --- | --- |
+| [Catalog](http://127.0.0.1:47327/#catalog) | Find a tool by capability, inspect its commands or functions and spot tools you haven't tried. |
+| [Sessions](http://127.0.0.1:47327/#sessions) | Compare keyword, vector and combined search ranks with Hydrogen's final picks. See which preferences influenced the result. Older sessions may lack these details. |
+| [Evaluations](http://127.0.0.1:47327/#evaluations) | Read individual observations, user feedback and Hydrogen's summaries. |
+| [Analytics](http://127.0.0.1:47327/#analytics) | See how often each tool gets used, how those tasks turn out and how often Codex follows a recommendation. |
+
+Run `roadstart categorize` to have Hydrogen group new and changed tools by task. Use `--limit 24` for one batch or `--force` to revisit existing labels. A tool may appear in several categories, so their totals can overlap.
+
+**Adoption** is the share of tasks where Codex used at least one recommended tool. It only includes tasks with both a recommendation and recorded use.
+
+**Confidence** estimates how likely a tool is to solve this task. It appears after agent evaluations on **three distinct tasks**, even within one chat. Older entries without task IDs count at most once per tool per chat. Actual outcomes are tracked separately.
+
+## Follow a task in PowerShell
+
+The Codex skill handles these steps during a chat. To try the CLI yourself, pick a session ID and a task ID. Keep both for retries and follow-up notes. Inside Codex, the CLI reads the session ID automatically. If you omit `--task` from `recommend`, reuse the `task_id` in its response.
 
 ```powershell
-roadstart recommend "Find an exact setting in hidden configuration files" --session demo --task config-1
+roadstart recommend "Which workflow sets NODE_VERSION?" --session demo --task ci-1
 ```
 
-Review the candidates and run a suitable tool. For a proposed trial of an unused tool, Codex asks for consent first, then reports the result and asks whether to reuse, retest or remove it. A trial does not authorize removal. Log only what actually happened. For example, if `rg` found the setting with `--hidden`, record the use and the lesson separately.
+The command returns candidates and reasons. If you actually ran `rg` and found the setting under `.github` after adding `--hidden`, you could record the result and the lesson separately.
 
 ```powershell
-roadstart use cli:rg --session demo --task config-1 --outcome success --notes "Found the setting"
-roadstart evaluate cli:rg "The default search missed hidden files." --session demo --task config-1 --context "Search hidden configuration" --guidance "Use rg --hidden to include dot directories."
-roadstart stats
+roadstart use cli:rg --session demo --task ci-1 --outcome success
+roadstart evaluate cli:rg "The default search missed .github." `
+  --session demo --task ci-1 --context "Find a workflow setting" `
+  --guidance "Use rg --hidden to include .github when searching from the project root."
 ```
 
-- **Usage.** Codex records a tool once per task with `use`, including choices outside the ranking. Outcomes are `success`, `partial`, `failure` and `unknown`. Add `--trial` for a trial. There is no automatic execution tracking.
-- **Experience.** Keep one agent evaluation per tool and task. Repeating it updates the record. Use `--bug-note` for suspected version-specific problems. Run `roadstart consolidate cli:rg` to have Hydrogen review observations and save a separate summary. Omit the tool ID to review eligible tools. Consolidation runs on request.
-- **User feedback.** Use `--author user` for explicit feedback. Add `--scope preference` only for an ongoing preference, as in the example below. Write records in English when possible. All languages are accepted. Preserve the exact source text with `--original` when translating. Keep agent guidance separate.
+- `use` records one use per tool and task, even if the tool was missing from the ranking. Choose `success`, `partial`, `failure` or `unknown`. Roadstart counts only reported uses.
+- `evaluate` saves a reusable observation. A second agent evaluation for the same tool and task updates the first. Add `--bug-note` for a suspected bug. Run `roadstart consolidate cli:rg` for a Hydrogen summary that keeps the original notes intact. Omit the tool ID to review all pending tools.
+- `--author user` records explicit feedback. Add `--scope preference` for a lasting preference. The skill asks Codex to write in English, but you can use any language. When translating feedback, preserve the user's wording with `--original`.
 
-```powershell
-roadstart evaluate cli:rg "Prefer rg for exact searches." --session demo --task config-1 --context "Exact search" --author user --scope preference --original "앞으로 정확한 검색은 rg를 우선해 줘"
-```
+<details>
+<summary>Find new tools and plan updates</summary>
 
-## Read the results
-
-**Sessions** compares keyword and vector search, combined candidate order and Hydrogen's final ranking. Inspect the reasons, preference effects and recorded tool choices. Older sessions may lack this detail.
-
-Confidence estimates how likely a tool is to solve the request. A tool stays unverified until it has agent evaluations from **three distinct tasks**, which can be in the same chat. Legacy evaluations without task IDs count at most once per tool per chat. This model estimate can differ from the observed success rate.
-
-**Analytics** counts reported uses. A tool contributes to each assigned category, so category totals can overlap. Adoption is the share of tracked tasks with candidates where at least one recommended tool was used. Unreported tasks are excluded.
-
-## Discover and update tools
-
-Roadstart suggests discovery when the ranking is empty, a capability is missing, or the highest available confidence score is below 60/100. Codex performs the search using public terms on GitHub, the MCP Registry, skills.sh or the Codex Plugin Marketplace. `discover` returns search instructions and sources. It sends no search request itself.
+Roadstart suggests looking elsewhere if no tool fits, a key capability is missing or the highest available confidence score is below 60%. An unknown score alone doesn't trigger discovery.
 
 ```powershell
 roadstart discover "diagram export" --kind cli
@@ -67,35 +81,42 @@ roadstart upgrade cli:rg
 roadstart upgrades cli:rg
 ```
 
-All three `upgrade` forms return an inventory for Codex. Supported kinds are `cli`, `mcp`, `skill` and `plugin`. Codex checks the package source and versions, presents the proposed changes, **waits for approval**, then performs and verifies approved updates. Check bundled skills through their parent plugin. Refresh with `sync` or re-register an updated CLI.
+`discover` gives Codex search directions for GitHub, the MCP Registry, skills.sh or the Codex Plugin Marketplace. Codex searches with public keywords, checks the source and asks before installing or trying a tool. After a trial it reports the result and asks whether to use the tool again, retry or remove it. Removal needs separate approval. Add `--trial` to `roadstart use` when recording an approved trial.
 
-Record the results using `roadstart report-upgrade TOOL --status STATUS`. Use `checked` with `--from-version` or `--latest-version`, `verified` with `--to-version` and verification `--notes`, or `failed` / `skipped`. Add `--source` for the installation source. Use `roadstart upgrades` for the full history.
+`upgrade` returns an inventory for Codex to check. It accepts `--all`, a tool ID or `--kind` with `cli`, `mcp`, `skill` or `plugin`. Codex checks versions and local changes, groups bundled skills under their plugin and presents a plan. **Only changes you approve are applied.** After verification, run `roadstart sync` or re-register the updated CLI.
 
-Use `roadstart catalog` to find tool IDs, `roadstart show TOOL` to inspect a tool, `roadstart sessions` to list conversations and `roadstart --help` for all commands.
+Record each result with `roadstart report-upgrade TOOL --status STATUS`. Use `checked` with `--from-version` or `--latest-version`, `verified` with `--to-version` and verification `--notes`, or `failed` / `skipped` with an explanation. Use `--source` for the installation source. View the full history with `roadstart upgrades`.
 
-## Data and billing
+</details>
 
-FastAPI serves the dashboard and API on loopback. Local data and the runtime default to `%LOCALAPPDATA%\Roadstart`. Windows Credential Manager holds the saved key. A server-side `OPENROUTER_API_KEY` takes precedence.
+<details>
+<summary>Local storage, model requests and billing</summary>
 
-Roadstart does not collect raw chats. Keep secrets out of task descriptions, help output and notes. OpenRouter receives the following data for the relevant operations.
+The dashboard and API listen on loopback. The runtime and SQLite database live under `%LOCALAPPDATA%\Roadstart` by default. The saved OpenRouter key lives in Windows Credential Manager. A server-side `OPENROUTER_API_KEY` takes precedence.
 
-| Operation | Data sent |
+Roadstart doesn't collect chat transcripts. Keep secrets and private URLs out of task descriptions, help output and notes. The separate `--original` field stays local.
+
+| Operation | Sent to OpenRouter |
 | --- | --- |
 | Embeddings | Query, tool specifications, reusable guidance, summaries and persistent preferences |
-| Ranking | Task, candidate details, evaluation counts, usage indicators, applicable guidance, bug notes, summaries and feedback |
-| Classification and CLI summaries | Tool metadata and existing categories for classification, or command names and help excerpts for registration |
-| Consolidation | Tool ID, timestamps, agent-written contexts, observations, guidance, bug notes and intermediate summaries for registered tools. User feedback, usage logs and session or project IDs are excluded |
+| Ranking | Task and candidate details, evaluation counts, usage indicators, relevant guidance, bug notes, summaries and feedback |
+| Classification and CLI registration | Tool names, capabilities and existing categories, or command names and help excerpts |
+| Consolidation | Tool ID, timestamps, agent observations, task context, guidance, bug notes and intermediate summaries. User feedback, usage logs and project or session IDs are excluded. |
 
-The separate `--original` field stays local. **Settings** shows model costs in USD using reported OpenRouter credits plus upstream costs for bring-your-own-key calls. Incomplete receipts remain unknown. Key-wide totals may include other apps using the same key.
+The ranking model is `~google/gemini-hydrogen-latest`. The default embedding model is `google/gemini-embedding-2`, including for upgrades from 0.1 with an empty setting. If a required model fails, Roadstart reports the error and keeps the last successful result.
 
-## Maintenance and development
+[Settings](http://127.0.0.1:47327/#settings) shows costs in USD, combining OpenRouter credits and upstream charges for calls using your own provider key. Incomplete receipts remain unknown. Key totals can include other apps sharing the same key.
 
-```powershell
-.\Scripts\stop.ps1
-.\Scripts\uninstall.ps1
-```
+</details>
 
-Uninstall removes the managed runtime, launcher and Codex integration. The database and saved key remain. Remove the key in Settings before uninstalling if needed. Use `.\Scripts\install.ps1 -NoPath` to skip user PATH changes. Set `ROADSTART_HOME`, `ROADSTART_PORT` and `CODEX_HOME` for an isolated environment.
+<details>
+<summary>Maintenance and development</summary>
+
+- **Update Roadstart** by running `.\Scripts\stop.ps1`, backing up the data directory and repeating the install and start commands from the updated checkout. The service migrates SQLite on startup.
+- **Remove Roadstart** with `.\Scripts\uninstall.ps1`. It removes the managed runtime, launcher and Codex integration. Your database and saved key remain. To delete the key, clear it in Settings before uninstalling.
+- **Explore the CLI** with `roadstart --help`. Try `roadstart catalog`, `roadstart show cli:rg`, `roadstart sessions` or `roadstart stats`. To sync a different project, use `roadstart sync --cwd "C:\Projects\Example"`.
+
+To run tests and start a development server, open PowerShell at the repository root. Use separate `ROADSTART_HOME`, `ROADSTART_PORT` and `CODEX_HOME` values to isolate development from an existing installation.
 
 ```powershell
 py -3 -m venv .venv
@@ -106,15 +127,13 @@ $env:PLAYWRIGHT_BROWSERS_PATH = "$PWD\.venv\playwright-browsers"
 .\.venv\Scripts\python -m roadstart serve
 ```
 
-### Optional offline translation
-
-To translate older records, export a new local JSON map from the development environment. Keep the file private. Fill the values with reviewed translations, keeping the keys unchanged. Copy proper names into the values when appropriate. Run the second command only after review.
+**Optional offline translation.** Export a private JSON file, keep its keys intact and fill in the translated values. Run the second command only after reviewing them. The migration checks a SQLite backup under `backups` before applying changes and rolls back on missing translations or key conflicts. No external translation API is called.
 
 ```powershell
 .\.venv\Scripts\python -m roadstart.migrate_english --export "$env:LOCALAPPDATA\Roadstart\translations.json"
 .\.venv\Scripts\python -m roadstart.migrate_english --apply "$env:LOCALAPPDATA\Roadstart\translations.json"
 ```
 
-The migration makes an integrity-checked SQLite backup under `backups` before changes. Missing translations or key conflicts roll back the operation. No external translation API is called.
+</details>
 
-See [Lucide licensing](roadstart/web/lucide-license.txt) for dashboard icons.
+[Dashboard icons by Lucide](roadstart/web/lucide-license.txt)
