@@ -273,11 +273,20 @@ async function catalogPage() {
 }
 const historyFilters = {
   sessions: { term: "", filter: "taskList" },
-  evaluations: { term: "", author: "" },
+  evaluations: { term: "", author: "", type: "allNotes" },
 };
 let sessions = [],
   tasks = [],
+  pendingReviews = [],
+  reviewing = false,
   summaries = [];
+const noteTypes = {
+  allNotes: () => true,
+  preference: (n) => n.scope === "preference",
+  guidance: (n) => n.guidance,
+  bugNote: (n) => n.bug_note,
+  taskNote: (n) => n.author === "user" && n.scope === "task",
+};
 function historyBar(screen) {
   const { term, author } = historyFilters[screen];
   const isNotes = screen === "evaluations";
@@ -289,7 +298,14 @@ function historyBar(screen) {
        ? `<select id="author" aria-label="${t("authorFilter")}">
      <option value="">${t("allAuthors")}</option>
      <option value="user" ${author === "user" ? "selected" : ""}>${t("user")}</option>
-     <option value="agent" ${author === "agent" ? "selected" : ""}>Codex</option></select>`
+     <option value="agent" ${author === "agent" ? "selected" : ""}>Codex</option></select><select id="note-type" aria-label="${t("noteType")}">${Object.keys(
+       noteTypes,
+     )
+       .map(
+         (k) =>
+           `<option value="${k}" ${historyFilters.evaluations.type === k ? "selected" : ""}>${t(k)}</option>`,
+       )
+       .join("")}</select>`
        : taskFilter(historyFilters.sessions.filter)
    }
  </div>`;
@@ -342,20 +358,31 @@ async function evaluations() {
   ]);
   notes = recordsByTool;
   summaries = tools.filter((tool) => tool.summary);
+  pendingReviews = tools
+    .filter(
+      (tool) => tool.can_evaluate && !tool.summary && tool.evaluation_count,
+    )
+    .sort((a, b) => b.evaluation_count - a.evaluation_count);
+  const review = reviewing
+    ? `<button disabled>${t("reviewing")}</button>`
+    : pendingReviews.length
+      ? button("review-notes", t("reviewNotes"))
+      : "";
   return (
     head(
       t("evaluations"),
       t("evalIntro"),
-      button("new-note", t("addFeedback"), "plus", true),
+      review + button("new-note", t("addFeedback"), "plus", true),
     ) +
     historyBar("evaluations") +
     `<div id="history-list">${noteList()}</div>`
   );
 }
 function noteList() {
-  const { term, author } = historyFilters.evaluations;
+  const { term, author, type } = historyFilters.evaluations;
   const found = notes.filter(
     (n) =>
+      noteTypes[type](n) &&
       (!author || author === n.author) &&
       matches(
         term,
@@ -370,12 +397,39 @@ function noteList() {
       ),
   );
   const reviews = summaries.filter(
-    (tool) => !author && matches(term, tool.name, tool.summary),
+    (tool) =>
+      !author &&
+      type === "allNotes" &&
+      matches(term, tool.name, tool.id, tool.summary),
   );
-  if (!found.length && !reviews.length && (term || author)) return noResults();
+  if (
+    !found.length &&
+    !reviews.length &&
+    (term || author || type !== "allNotes")
+  )
+    return noResults();
   const activeLesson = (n) =>
-    n.can_evaluate && (n.guidance || n.scope === "preference");
-  const lessons = found.filter(activeLesson);
+    n.can_evaluate && (n.guidance || n.scope === "preference" || n.bug_note);
+  const groups = new Map();
+  for (const n of found.filter(activeLesson)) {
+    if (!groups.has(n.tool_id)) groups.set(n.tool_id, []);
+    groups.get(n.tool_id).push(n);
+  }
+  const grouped = [...groups.values()]
+    .map((group) => {
+      if (group.length === 1 || term || author || type !== "allNotes")
+        return group.map((n) => noteCard(n)).join("");
+      const top = group.filter((n) => n.scope === "preference");
+      const observations = group.filter((n) => n.scope !== "preference");
+      if (observations.length) top.push(observations.shift());
+      return (
+        top.map((n) => noteCard(n)).join("") +
+        (observations.length
+          ? `<details class="earlier-guidance"><summary>${t("previousGuidance", number(observations.length))}</summary>${observations.map((n) => noteCard(n)).join("")}</details>`
+          : "")
+      );
+    })
+    .join("");
   const records = found.filter((n) => !activeLesson(n));
   return (
     (reviews.length
@@ -385,12 +439,12 @@ function noteList() {
         (
           tool,
         ) => `<details class="note"><summary>${esc(tool.name)} · ${t("evaluationSummary", number(tool.evaluation_count))}</summary>
-    <p>${esc(tool.summary)}</p></details>`,
+    <p>${esc(tool.summary)}</p><div class="actions"><button data-action="tool" data-id="${esc(tool.id)}">${t("reviewSources")}</button></div></details>`,
       )
       .join("")}</section>`
       : "") +
-    `<section class="panel block"><h2>${t("rawNotes")}</h2>${lessons.map((n) => noteCard(n)).join("") || empty(t("noLessons"))}</section>
-    ${records.length ? `<details class="panel block spacer" ${term || author ? "open" : ""}><summary>${t("previous", number(records.length))}</summary>${records.map((n) => noteCard(n)).join("")}</details>` : ""}`
+    `<section class="panel block"><h2>${t("rawNotes")}</h2>${grouped || empty(t("noLessons"))}</section>
+    ${records.length ? `<details class="panel block spacer" ${term || author || type !== "allNotes" ? "open" : ""}><summary>${t("previous", number(records.length))}</summary>${records.map((n) => noteCard(n)).join("")}</details>` : ""}`
   );
 }
 async function settingsPage() {
@@ -511,7 +565,10 @@ async function perform(action, id, data) {
     const input = document.querySelector("#history-search");
     input.value = "";
     const author = document.querySelector("#author");
-    if (author) author.value = "";
+    if (author) {
+      author.value = "";
+      document.querySelector("#note-type").value = "allNotes";
+    }
     const filter = document.querySelector("#task-filter");
     if (filter) filter.value = tasks.length ? "taskList" : "bySession";
     refreshHistory();
@@ -519,6 +576,19 @@ async function perform(action, id, data) {
     return;
   }
   if (action === "retry") return render();
+  if (action === "review-notes" && !reviewing && pendingReviews.length) {
+    return modal(
+      t("reviewNotes"),
+      `<form id="review-form">
+      <label class="field">${t("reviewTarget")}<select name="tool_id">
+       ${pendingReviews.map((tool) => `<option value="${esc(tool.id)}">${esc(tool.name)} · ${names[tool.kind]} · ${t("evaluationSummary", number(tool.evaluation_count))}</option>`).join("")}
+       ${pendingReviews.length > 1 ? `<option value="">${t("allPending", number(pendingReviews.length))}</option>` : ""}
+      </select></label>
+      <p class="detail-text">${t("reviewInfo")}</p>
+      <div class="actions spacer"><button class="primary">${t("reviewNotes")}</button>${button("cancel", t("cancel"))}</div>
+    </form>`,
+    );
+  }
   if (action === "cancel") return close();
   if (action === "categorize") {
     const pending = catalog.filter((tool) => !tool.categories.length).length;
@@ -680,8 +750,10 @@ function refreshHistory() {
   const author = document.querySelector("#author");
   const filters = author ? historyFilters.evaluations : historyFilters.sessions;
   filters.term = document.querySelector("#history-search").value;
-  if (author) filters.author = author.value;
-  else filters.filter = document.querySelector("#task-filter").value;
+  if (author) {
+    filters.author = author.value;
+    filters.type = document.querySelector("#note-type").value;
+  } else filters.filter = document.querySelector("#task-filter").value;
   document.querySelector("#history-list").innerHTML = author
     ? noteList()
     : sessionList();
@@ -696,7 +768,8 @@ document.addEventListener("input", (e) => {
   }
 });
 document.addEventListener("change", (e) => {
-  if (["author", "task-filter"].includes(e.target.id)) refreshHistory();
+  if (["author", "note-type", "task-filter"].includes(e.target.id))
+    refreshHistory();
   if (e.target.matches(".rank-method")) selectRanking(e.target);
   if (e.target.id === "category" || e.target.id === "activity") {
     if (e.target.id === "category") category = e.target.value;
@@ -751,6 +824,28 @@ document.addEventListener("submit", async (e) => {
       const result = await api("catalog/cli", "POST", values);
       close();
       notice(result.warning || t("added"), !!result.warning);
+    } else if (form.id === "review-form") {
+      if (reviewing) return;
+      reviewing = true;
+      close();
+      const trigger = document.querySelector('[data-action="review-notes"]');
+      if (trigger) {
+        trigger.disabled = true;
+        trigger.textContent = t("reviewing");
+      }
+      try {
+        const data = await api(
+          "consolidate",
+          "POST",
+          values.tool_id ? values : {},
+        );
+        notice(t("reviewReady", number(data.summaries.length)));
+        historyFilters.evaluations = { term: "", author: "", type: "allNotes" };
+      } finally {
+        reviewing = false;
+        if (view() === "evaluations") await render();
+      }
+      return;
     } else if (form.id === "note-form") {
       if (values.scope === "task" && form.dataset.task)
         values.task_id = form.dataset.task;
@@ -760,7 +855,7 @@ document.addEventListener("submit", async (e) => {
         author: "user",
       });
       close();
-      historyFilters.evaluations = { term: "", author: "" };
+      historyFilters.evaluations = { term: "", author: "", type: "allNotes" };
       notice(t("feedbackSaved"));
     } else if (form.id === "edit-form") {
       await api("evaluations/" + key(form.dataset.id), "PATCH", values);

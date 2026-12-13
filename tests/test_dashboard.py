@@ -302,18 +302,27 @@ def test_trial_confidence_and_discovery(dashboard):
             page.get_by_text("render checks", exact=True).wait_for()
             assert page.get_by_text("Suggested trial", exact=True).count() == 0
             assert "36%" in page.locator(".confidence").inner_text()
-            httpx.post(
-                dashboard + "/api/consolidate",
-                headers=headers,
-                json={"tool_id": "cli:python"},
-            ).raise_for_status()
             page.get_by_role("navigation").get_by_role(
                 "link", name="Evaluations"
             ).click()
+            page.locator("[data-action=review-notes]").click()
+            page.locator("#review-form").get_by_text(
+                "OpenRouter", exact=False
+            ).wait_for()
+            assert page.locator(".consolidated").count() == 0
+            with page.expect_request(dashboard + "/api/consolidate") as summary:
+                page.locator("#review-form .primary").click()
+            assert summary.value.post_data_json == {"tool_id": "cli:python"}
             page.locator(".consolidated summary").click()
             page.get_by_text(
                 "Works well for rendering examples.", exact=True
             ).wait_for()
+            page.locator(".consolidated [data-action=tool]").click()
+            page.get_by_role("dialog").get_by_text(
+                "Source evaluations", exact=False
+            ).click()
+            assert page.locator(".tool-observation").count() == 3
+            page.keyboard.press("Escape")
             page.get_by_text("Earlier task notes", exact=False).click()
             assert page.get_by_text("Worked on the example", exact=True).count() == 3
             page.get_by_role("button", name="Add feedback").click()

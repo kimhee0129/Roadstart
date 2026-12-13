@@ -1235,6 +1235,30 @@ dialog::backdrop {
 .history-bar label {
   position: relative;
   flex: 1 1 260px;
+  min-width: 0;
+}
+.earlier-guidance {
+  padding: 4px 0 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.earlier-guidance article {
+  padding-inline-start: 14px;
+  border-left: 2px solid var(--line);
+}
+#note-type,
+#author {
+  min-width: min(130px, 100%);
+}
+@media (max-width: 680px) {
+  .history-bar label {
+    flex-basis: 100%;
+  }
+  #note-type,
+  #author {
+    flex: 1;
+    max-width: none;
+  }
 }
 .history-bar label .icon {
   position: absolute;
