@@ -36,22 +36,41 @@ def evaluate(
     feedback,
     guidance="",
     original_feedback="",
+    task_id="",
+    bug_note="",
 ):
     require_evaluable(tool_id)
     validate_feedback(author, guidance, original_feedback)
     if scope == "preference" and author != "user":
         raise ValueError("지속 선호는 사용자가 직접 표현한 의견에만 적용합니다.")
+    if author != "agent" and bug_note:
+        raise ValueError("버그 메모는 에이전트 평가에만 추가할 수 있습니다.")
     stamp = now()
     context = " ".join(context.split())
+    task_id = " ".join(task_id.split())
     with database.connect() as db:
+        db.execute("BEGIN IMMEDIATE")
         if not db.execute("SELECT 1 FROM tools WHERE id=?", (tool_id,)).fetchone():
             raise ValueError("카탈로그에 등록된 도구를 선택해 주세요.")
+        if author == "agent" and not task_id:
+            # Compatibility with v0.1 callers. Never infer a new task from edited
+            # context wording, which would inflate the tool's evidence count.
+            latest = db.execute(
+                """SELECT task_id FROM recommendations WHERE session_id=? AND task_id<>''
+                   ORDER BY updated DESC,rowid DESC LIMIT 1""",
+                (session_id,),
+            ).fetchone()
+            task_id = latest[0] if latest else "unlinked"
         touch_session(db, session_id, project, stamp)
         row = db.execute(
             """
-            INSERT INTO evaluations(session_id,tool_id,context,author,scope,feedback,updated,guidance,original_feedback)
-            VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(session_id,tool_id,context,author,scope)
-            DO UPDATE SET feedback=excluded.feedback,updated=excluded.updated,
+            INSERT INTO evaluations(session_id,tool_id,context,author,scope,feedback,updated,
+                                    guidance,original_feedback,task_id,bug_note)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO UPDATE SET
+                feedback=excluded.feedback,updated=excluded.updated,context=excluded.context,
+                task_id=excluded.task_id,
+                bug_note=CASE WHEN excluded.bug_note='' AND excluded.feedback=evaluations.feedback
+                    THEN evaluations.bug_note ELSE excluded.bug_note END,
                 original_feedback=CASE WHEN excluded.original_feedback='' AND excluded.feedback=evaluations.feedback
                     THEN evaluations.original_feedback ELSE excluded.original_feedback END,
                 guidance=CASE WHEN excluded.guidance='' AND excluded.feedback=evaluations.feedback
@@ -67,6 +86,8 @@ def evaluate(
                 stamp,
                 guidance.strip(),
                 original_feedback,
+                task_id,
+                bug_note.strip(),
             ),
         ).fetchone()
     return {"id": row[0]}
@@ -97,13 +118,13 @@ def experiences(database, session_id=None):
 
 
 def change_experience(
-    database, ident, feedback=None, guidance=None, original_feedback=None
+    database, ident, feedback=None, guidance=None, original_feedback=None, bug_note=None
 ):
     stamp = now()
     with database.connect() as db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute(
-            "SELECT session_id,tool_id,author,feedback,guidance FROM evaluations WHERE id=?",
+            "SELECT session_id,tool_id,author,feedback,guidance,bug_note FROM evaluations WHERE id=?",
             (ident,),
         ).fetchone()
         if not row:
@@ -113,11 +134,15 @@ def change_experience(
         else:
             require_evaluable(row["tool_id"])
             validate_feedback(row["author"], guidance, original_feedback)
+            if row["author"] != "agent" and bug_note:
+                raise ValueError("버그 메모는 에이전트 평가에만 추가할 수 있습니다.")
             if guidance is None:
                 guidance = row["guidance"] if row["feedback"] == feedback else ""
+            if bug_note is None:
+                bug_note = row["bug_note"] if row["feedback"] == feedback else ""
             db.execute(
                 """UPDATE evaluations SET feedback=?,guidance=?,updated=?,
-                   original_feedback=coalesce(?,original_feedback) WHERE id=?""",
-                (feedback, guidance, stamp, original_feedback, ident),
+                   original_feedback=coalesce(?,original_feedback),bug_note=? WHERE id=?""",
+                (feedback, guidance, stamp, original_feedback, bug_note, ident),
             )
         db.execute("UPDATE sessions SET updated=? WHERE id=?", (stamp, row[0]))
