@@ -305,6 +305,8 @@ const strings = {
   guidance: ["선택 기준", "Guidance"],
   preference: ["지속 선호", "Preference"],
   taskNote: ["작업 기록", "Task note"],
+  taskFeedback: ["작업별 사용자 의견", "Task feedback"],
+  usedFirst: ["추천 1위 사용", "Used top pick"],
   edit: ["수정", "Edit"],
   user: ["사용자", "User"],
   observation: ["관찰 원문", "Original observation"],

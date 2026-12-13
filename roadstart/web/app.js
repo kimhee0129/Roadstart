@@ -290,7 +290,7 @@ const noteTypes = {
   preference: (n) => n.scope === "preference",
   guidance: (n) => n.guidance,
   bugNote: (n) => n.bug_note,
-  taskNote: (n) => n.author === "user" && n.scope === "task",
+  taskFeedback: (n) => n.author === "user" && n.scope === "task",
 };
 function historyBar(screen) {
   const { term, author } = historyFilters[screen];
@@ -557,6 +557,11 @@ async function showSession(id, target) {
     ${records.map(taskDetail).join("") || empty(t("noQueries"))}
     ${other.length ? `<h3 class="spacer">${t("sessionScope")}</h3>${other.map((n) => noteCard(n, false)).join("")}` : ""}`,
   );
+  const method = document.querySelector(".session-decision[open] .rank-method");
+  if (method && target?.method) {
+    method.value = target.method;
+    selectRanking(method);
+  }
   document.querySelector("#close-dialog").focus({ preventScroll: true });
 }
 function confirmAction(title, description, action, id) {

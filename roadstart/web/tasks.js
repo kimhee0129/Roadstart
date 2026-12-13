@@ -40,7 +40,8 @@ function outcomeSummary(uses) {
 
 export function taskRow(task) {
   const { session_id, task_id, query, picks, uses, updated } = task;
-  const pic = picks[0]?.name;
+  const top = picks[0];
+  const usedTop = top && top.id === uses[0]?.tool_id;
   const summary = outcomeSummary(uses);
   const names = uses.map((u) => u.name).join(", ");
   const extra =
@@ -52,8 +53,9 @@ export function taskRow(task) {
       <span class="title">${esc(title)}</span>
       <span class="task-route">
         <span class="task-project ellipsis">${esc(task.project || "Codex")}</span>
-        <span class="task-choice ellipsis">${pic ? `${t("requested")} <b>${esc(pic)}</b>` : task.discover ? t("discoveryList") : t("noChoice")}</span>
-        ${uses.length ? `${icon("arrow-right")}<span class="task-choice ellipsis">${t("actual")} <b>${esc(uses[0].name)}</b></span>${extra ? `<span>${extra}</span>` : ""}` : ""}
+        <span class="task-choice ellipsis">${top ? `${t(usedTop ? "usedFirst" : "requested")} <b>${esc(top.name)}</b>` : task.discover ? t("discoveryList") : t("noChoice")}</span>
+        ${uses.length && !usedTop ? `${icon("arrow-right")}<span class="task-choice ellipsis">${t("actual")} <b>${esc(uses[0].name)}</b></span>` : ""}
+        ${extra ? `<span>${extra}</span>` : ""}
       </span>
     </span>
     <span class="task-state">

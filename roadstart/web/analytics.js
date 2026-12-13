@@ -56,11 +56,11 @@ function expandable(items, count) {
   </details>`;
 }
 
-function comparisonRow(task) {
+function comparisonRow(task, method) {
   const used =
     task.uses.map((use) => `${use.name} (${t(use.outcome)})`).join(", ") ||
     t("noUseRecord");
-  return `<button class="row comparison-row" data-action="task" data-id="${esc(task.session_id)}" data-task="${esc(task.task_id)}">
+  return `<button class="row comparison-row" data-action="task" data-id="${esc(task.session_id)}" data-task="${esc(task.task_id)}" data-method="${method}">
     <span class="grow">
       <span class="title" title="${esc(task.query)}">${esc(task.query)}</span>
       <span class="meta ellipsis">${esc(task.project || "Codex")} · ${t("trackedUse")} · ${esc(used)}</span>
@@ -87,7 +87,7 @@ function comparisonSummary(method, { changed, compared, examples }, selected) {
       ${
         examples.length
           ? `<div class="pick-key meta"><span>${label("도구 조합별 최근 사례", "Latest example per tool pair")}</span><span>${t(method)} → Hydrogen</span></div>
-        ${examples.map(comparisonRow).join("")}`
+        ${examples.map((task) => comparisonRow(task, method)).join("")}`
           : empty(
               label(
                 "모든 비교 대상에서 같은 도구가 1위였습니다.",
@@ -321,12 +321,12 @@ function recent(recentUses, tools) {
       <div class="use-detail">
         <p class="meta">${esc(use.tool_id)} · ${t("taskId")} · ${esc(use.task_id)}</p>
         ${use.notes ? `<p class="detail-text">${esc(use.notes)}</p>` : ""}
-        <button class="text-link" data-action="session" data-id="${esc(use.session_id)}">${t("viewSession")} · ${esc(use.project || use.session_id)}</button>
+        <button class="text-link" data-action="task" data-id="${esc(use.session_id)}" data-task="${esc(use.task_id)}">${t("openTask")} · ${esc(use.project || use.session_id)}</button>
       </div>
     </details>`;
   });
   return `<section class="panel block usage-history">
-    <div class="section-head"><h2>${t("recentUses")}</h2><a href="#sessions">${t("allSessions")}</a></div>
+    <div class="section-head"><h2>${t("recentUses")}</h2><a href="#sessions" data-action="history" data-id="recorded">${t("allSessions")}</a></div>
     ${expandable(rows, 5)}
   </section>`;
 }
