@@ -1,6 +1,33 @@
+from fastapi.testclient import TestClient
+
 from roadstart import catalog, codex, experience, history
+from roadstart.api import create_app
 from roadstart.db import Database, now
 from roadstart.tool_history import tool_history
+
+
+def test_detail_history_is_opt_in_and_scoped_to_one_tool(tmp_path):
+    database = Database(tmp_path / "tool.db")
+    with database.connect() as db:
+        for name in ["one", "two"]:
+            catalog.put(
+                db, codex.item("skill", f"user/{name}", name, "Search", {}), now()
+            )
+    for name in ["one", "two"]:
+        experience.record_use(
+            database,
+            session_id="thread",
+            task_id="search",
+            tool_id=f"skill:user/{name}",
+            project="QA",
+            notes=f"Used {name}",
+        )
+    with TestClient(create_app(database), base_url="http://127.0.0.1") as client:
+        path = "/api/catalog/skill:user%2Fone"
+        assert "history" not in client.get(path).raise_for_status().json()
+        detail = client.get(path + "?include_history=true").raise_for_status().json()
+        assert detail["history"]["outcomes"] == {"unknown": 1}
+        assert [r["notes"] for r in detail["history"]["recent"]] == ["Used one"]
 
 
 def test_recent_uses_keep_task_and_session_together(tmp_path):
