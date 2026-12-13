@@ -1,5 +1,5 @@
 import { number, t } from "./i18n.js";
-import { empty, esc, kindTag } from "./ui.js";
+import { empty, esc, icon, kindTag } from "./ui.js";
 
 const modes = ["fusion", "vector", "keyword"];
 
@@ -81,7 +81,7 @@ export function selectRanking(target) {
   }
 }
 
-function reason(tool, index) {
+function reason(tool, index, interactive) {
   const count = tool.evaluation_count;
   const confidence =
     tool.confidence == null || count < 3
@@ -89,7 +89,8 @@ function reason(tool, index) {
       : number(tool.confidence) + "%";
   return `<div class="result">
     <div class="tagline">
-      <small>${t("ranking", index + 1)}</small><strong>${esc(tool.name || tool.id)}</strong>
+      <small>${t("ranking", index + 1)}</small>
+      ${interactive ? `<button class="result-tool" data-action="tool" data-id="${esc(tool.id)}">${esc(tool.name || tool.id)}${icon("arrow-up-right")}</button>` : `<strong>${esc(tool.name || tool.id)}</strong>`}
       ${kindTag(tool.id.split(":")[0])}
       ${tool.is_new ? `<span class="type">${t("new")}</span>` : ""}
       ${count != null ? `<span class="confidence">${t("confidence")} · ${confidence} · ${t("evaluationSummary", number(count))}</span>` : ""}
@@ -107,11 +108,11 @@ function reason(tool, index) {
   </div>`;
 }
 
-export function decision(record) {
+export function decision(record, interactive = false) {
   const { ranking, trace, task_id, used_tools } = record;
   return `${task_id ? `<p class="meta">${t("taskId")} · ${esc(task_id)}</p>` : ""}
-    ${tracePanel(trace)}
-    ${ranking.length ? ranking.map(reason).join("") : empty(t("noRank"))}
+    <div class="decision-layout"><div>
+    ${ranking.length ? ranking.map((tool, i) => reason(tool, i, interactive)).join("") : empty(t("noRank"))}
     ${trace && ranking.length ? `<p class="meta">${t("confidenceContext")}</p>` : ""}
     ${
       trace?.discover
@@ -120,5 +121,6 @@ export function decision(record) {
     <div>${t("discoveryHint")}</div></div>`
         : ""
     }
-    ${used_tools ? `<p class="recorded"><strong>${t("trackedUse")}</strong> · ${used_tools.length ? esc(used_tools.join(", ")) : t("noUseRecord")}</p>` : ""}`;
+    ${used_tools ? `<p class="recorded"><strong>${t("trackedUse")}</strong> · ${used_tools.length ? esc(used_tools.join(", ")) : t("noUseRecord")}</p>` : ""}
+    </div>${tracePanel(trace)}</div>`;
 }

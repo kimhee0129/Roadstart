@@ -77,6 +77,9 @@ export function notice(text, error = false) {
   timer = setTimeout(() => (el.className = ""), error ? 7000 : 3500);
 }
 const dialog = document.querySelector("#dialog");
+dialog.addEventListener("close", () => {
+  if (!dialog.open) document.querySelector("#dialog-body").replaceChildren();
+});
 export function modal(title, html) {
   document.querySelector("#dialog-title").textContent = title;
   document.querySelector("#dialog-body").innerHTML = html;

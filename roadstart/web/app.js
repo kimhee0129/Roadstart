@@ -142,7 +142,7 @@ function responseBox() {
     return `<div class="results message error" role="alert">${esc(recommendError)}</div>`;
   if (!lastAnswer) return "";
   return `<section class="results panel block"><div class="section-head"><h2>${t("results")}</h2><span class="type">${lastAnswer.mode === "empty" ? t("noMatches") : "Hydrogen"}</span></div>
-  <p class="meta">${esc(lastQuery)}</p>${lastAnswer.warning ? `<p class="message">${esc(lastAnswer.warning)}</p>` : ""}${decision(lastAnswer)}</section>`;
+  <p class="meta">${esc(lastAnswer.query)}</p>${lastAnswer.warning ? `<p class="message">${esc(lastAnswer.warning)}</p>` : ""}${decision(lastAnswer, true)}</section>`;
 }
 async function overview() {
   const data = await api("overview");
@@ -536,7 +536,7 @@ async function perform(action, id) {
       notice(syncReport ? t("syncedNotice") : t("synced"));
     } finally {
       syncPending = false;
-      await render();
+      if (["catalog", "overview"].includes(view())) await render();
     }
     return;
   }
@@ -699,7 +699,7 @@ document.addEventListener("submit", async (e) => {
         cwd: values.cwd || "",
       });
       if (workspace === (values.cwd || "")) {
-        lastAnswer = result;
+        lastAnswer = { ...result, query: values.query };
         lastQuery = values.query;
         if (result.task_id)
           sessionStorage.setItem(
@@ -732,15 +732,16 @@ document.addEventListener("submit", async (e) => {
       await api("settings", "PATCH", values);
       notice(t("settingsSaved"));
     }
-    await render();
+    if (form.id !== "recommend-form" || view() === "overview") await render();
   } catch (err) {
     if (form.id === "recommend-form" && workspace === (values.cwd || "")) {
       recommendError = err.message;
       advisePending = false;
-      await render();
+      if (view() === "overview") await render();
+      else notice(err.message, true);
     } else problem(err);
   } finally {
-    advisePending = false;
+    if (form.id === "recommend-form") advisePending = false;
     submit.disabled = false;
     submit.textContent = label;
   }

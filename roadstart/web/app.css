@@ -1374,3 +1374,65 @@ dialog::backdrop {
     gap: 16px;
   }
 }
+.result-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: none;
+  border: 0;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+  padding: 0;
+}
+.result-tool .icon {
+  color: var(--muted);
+  width: 15px;
+  height: 15px;
+}
+.result-tool:hover:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  background: none;
+}
+.decision-layout {
+  margin-top: 16px;
+}
+.decision-layout > div {
+  min-width: 0;
+}
+@media (min-width: 1000px) {
+  .results .decision-layout:has(.rank-panel) {
+    display: grid;
+    grid-template-columns: 1.12fr 1fr;
+    gap: 28px;
+    align-items: start;
+  }
+  .results .rank-panel {
+    margin: 0;
+    min-width: 0;
+  }
+}
+.result > .tagline {
+  row-gap: 9px;
+}
+.result .confidence {
+  color: #c7cbd6;
+}
+#recommend-form:has(button:disabled) .command {
+  border-color: #858894;
+}
+#recommend-form button:disabled {
+  opacity: 0.85;
+}
+#recommend-form:has(button:disabled) .command > .icon {
+  animation: searching 1.25s ease-in-out infinite alternate;
+}
+@keyframes searching {
+  from {
+    opacity: 0.4;
+  }
+  to {
+    opacity: 1;
+  }
+}

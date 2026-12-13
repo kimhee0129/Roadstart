@@ -155,6 +155,11 @@ def test_dashboard_roundtrip_and_narrow_layout(dashboard):
             with page.expect_response(dashboard + "/api/recommend") as pending:
                 click("button", "추천받기")
             page.locator(".result").get_by_text("python", exact=True).wait_for()
+            page.locator(".result-tool").click()
+            page.get_by_role("dialog").get_by_text(
+                "cli:python", exact=False
+            ).first.wait_for()
+            page.keyboard.press("Escape")
             assert "Run 서울역 QA headless" in page.locator(".result").inner_text()
             page.get_by_text("Respect headless preference", exact=False).wait_for()
             page.locator('.metric[href="#evaluations"]').click()
