@@ -1,5 +1,6 @@
 // Static UI text only. Catalog data, user feedback and model output stay verbatim.
 const strings = {
+  viewSession: ["세션 보기", "View session"],
   upgradeHistory: ["업그레이드 이력", "Upgrade history"],
   checked: ["버전 확인", "Checked"],
   verified: ["업그레이드 검증 완료", "Upgrade verified"],

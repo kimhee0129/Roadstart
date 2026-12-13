@@ -187,6 +187,12 @@ def test_dashboard_roundtrip_and_narrow_layout(dashboard):
             click("link", "통계")
             page.get_by_text("100%", exact=True).wait_for()
             assert page.locator(".bar-row").count() == 2
+            page.locator(".use-report summary").click()
+            page.locator(".use-report").get_by_text(
+                response["task_id"], exact=False
+            ).wait_for()
+            page.locator(".use-report button").click()
+            page.get_by_role("heading", name="작업별 추천").wait_for()
             assert not errors
         finally:
             browser.close()
@@ -327,6 +333,7 @@ def test_recorded_usage_chart_and_adoption_denominator(dashboard):
                 "tool_id": "cli:rg",
                 "project": "Test",
                 "session_id": "ui",
+                "task_id": "find-tags",
                 "updated": now.isoformat(),
                 "trial": True,
                 "recommended": True,
@@ -357,6 +364,9 @@ def test_recorded_usage_chart_and_adoption_denominator(dashboard):
             page.get_by_label("언어", exact=True).select_option("en")
             page.get_by_text("Adoption rate", exact=True).wait_for()
             page.get_by_text("Adopted", exact=False).wait_for()
+            page.locator(".use-report summary").click()
+            page.get_by_text("a <script> tag", exact=True).wait_for()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             snapshot.update(
                 uses=0, trials=0, tracked_tasks=0, adopted_tasks=0, adoption_rate=None
             )

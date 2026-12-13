@@ -1,5 +1,5 @@
 import { language, number, t } from "./i18n.js";
-import { api, date, empty, esc, head, kindTag, row } from "./ui.js";
+import { api, date, empty, esc, head, icon, kindTag } from "./ui.js";
 
 function categoryChart(entries) {
   const scale = entries.reduce((max, c) => Math.max(max, c.uses), 1);
@@ -81,27 +81,26 @@ function recent(recentUses, tools) {
               ? "adopted"
               : "usedAlternative";
         const subtitle = [
-          use.project || use.session_id,
-          date(use.updated),
           t(status),
-          use.notes,
-        ]
-          .filter(Boolean)
-          .join(" · ");
+          date(use.updated),
+          use.project || use.session_id,
+        ].join(" · ");
         const label = [
           names.get(use.tool_id) || use.tool_id,
           use.trial && t("trialUses"),
         ]
           .filter(Boolean)
           .join(" · ");
-        return row(
-          "session",
-          use.session_id,
-          label,
-          subtitle,
-          "messages-square",
-          `<span class="type">${t(use.outcome)}</span>`,
-        );
+        return `<details class="use-report">
+          <summary class="row">
+            ${icon("chevron-right")}<span class="grow"><span class="title">${esc(label)}</span>
+            <span class="meta ellipsis">${esc(subtitle)}</span></span>
+            <span class="type">${t(use.outcome)}</span>
+          </summary>
+          <div class="meta">${esc(use.tool_id)} · ${t("taskId")} · ${esc(use.task_id)}</div>
+          ${use.notes ? `<p class="detail-text">${esc(use.notes)}</p>` : ""}
+          <button class="text-link" data-action="session" data-id="${esc(use.session_id)}">${t("viewSession")} · ${esc(use.project || use.session_id)}</button>
+        </details>`;
       })
       .join("")}
   </section>`;

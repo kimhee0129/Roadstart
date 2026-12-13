@@ -465,6 +465,20 @@ h3 {
 .row:hover:not(:disabled) {
   background: #f5f7f3;
 }
+.use-report {
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.use-report[open] {
+  padding-bottom: 10px;
+}
+.use-report[open] summary .icon {
+  transform: rotate(90deg);
+}
+.use-report button {
+  max-width: 100%;
+  text-align: left;
+}
 .row .grow,
 .grow {
   flex: 1;
