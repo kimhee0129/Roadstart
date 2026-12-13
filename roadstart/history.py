@@ -47,7 +47,7 @@ def evaluate(
         raise ValueError("버그 메모는 에이전트 평가에만 추가할 수 있습니다.")
     stamp = now()
     context = " ".join(context.split())
-    task_id = " ".join(task_id.split())
+    task_id = " ".join((task_id or "").split())
     with database.connect() as db:
         db.execute("BEGIN IMMEDIATE")
         if not db.execute("SELECT 1 FROM tools WHERE id=?", (tool_id,)).fetchone():

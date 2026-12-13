@@ -95,7 +95,7 @@ def test_one_agent_evaluation_per_task_regardless_of_context(database):
 
 
 def test_legacy_callers_reuse_current_recommendation_or_one_unlinked_task(database):
-    original = evaluate(database, task_id="")
+    original = evaluate(database, task_id=None)
     assert original == evaluate(database, task_id="", context="Changed")
     with database.connect() as db:
         db.execute(
