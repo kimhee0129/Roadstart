@@ -3,7 +3,7 @@ import sqlite3
 import pytest
 
 from roadstart import catalog, codex, experience, history
-from roadstart.db import Database, now
+from roadstart.db import Database, encode, now
 
 
 @pytest.fixture()
@@ -106,3 +106,88 @@ def test_legacy_callers_reuse_current_recommendation_or_one_unlinked_task(databa
     linked = evaluate(database, task_id="")
     assert linked != original
     assert linked == evaluate(database, task_id="linked", context="Changed again")
+
+
+def record(database, task, tool, **kwargs):
+    return experience.record_use(
+        database,
+        session_id="thread",
+        project="Demo",
+        task_id=task,
+        tool_id="cli:" + tool,
+        **kwargs,
+    )
+
+
+def recommend(db, task, *names):
+    db.execute(
+        """INSERT INTO recommendations(session_id,query_key,query,ranking,mode,updated,task_id)
+           VALUES ('thread',?,?,?,'openrouter',?,?)
+           ON CONFLICT(session_id,query_key) DO UPDATE SET ranking=excluded.ranking""",
+        (task, task, encode([{"id": "cli:" + n} for n in names]), now(), task),
+    )
+
+
+def test_actual_use_stats_never_guess_adoption_from_evaluations(database):
+    evaluate(database)
+    with database.connect() as db:
+        recommend(db, "matched", "gold", "silver")
+        recommend(db, "other", "bronze")
+        recommend(db, "unused", "silver")
+        recommend(db, "empty")
+        db.executemany(
+            "INSERT INTO tool_categories(tool_id,category) VALUES ('cli:gold',?)",
+            [("Graphics",), ("Testing",)],
+        )
+    initial = experience.stats(database)
+    assert initial["adoption_rate"] is None and initial["uses"] == 0
+    trial = record(database, "matched", "gold", trial=True, notes="Initial trial")
+    record(database, "matched", "silver", outcome="success")
+    record(database, "other", "silver", outcome="failure")
+    record(database, "empty", "gold", outcome="partial")
+    record(database, "no-ranking", "gold")
+    with database.connect() as db:
+        assert experience.used_for_task(db, "thread", "matched") == [
+            "cli:gold",
+            "cli:silver",
+        ]
+        assert experience.used_for_task(db, "other-chat", "matched") == []
+        recommend(db, "matched", "bronze")
+        recommend(db, "no-ranking", "gold")
+    revised = record(database, " matched ", "gold", outcome="success")
+    assert revised["trial"] and revised["notes"] == "Initial trial"
+    assert revised["created"] == trial["created"] and revised["recommended"] is True
+    result = experience.stats(database)
+    assert result["uses"] == 5 and result["trials"] == 1
+    assert result["recommended_tasks"] == 4
+    assert result["tracked_tasks"] == 2 and result["adopted_tasks"] == 1
+    assert result["adoption_rate"] == 0.5
+    assert sum(row["uses"] for row in result["daily"]) == 5
+    assert {r["category"]: r["uses"] for r in result["categories"]} == {
+        "Graphics": 3,
+        "Testing": 3,
+        "Uncategorized": 2,
+    }
+    gold, silver, bronze = result["tools"]
+    assert gold["evaluation_count"] == 1 and gold["uses"] == 3
+    assert gold["success"] == gold["unknown"] == gold["partial"] == 1
+    assert silver["success"] == silver["failure"] == 1
+    assert bronze["uses"] == 0 and bronze["last_used"] is None
+    with database.connect() as db:
+        info = experience.evidence(db)
+        assert info["cli:gold"]["last_used"] == gold["last_used"]
+        assert info["cli:silver"]["uses"] == 2
+        catalog.remove(db, "cli:silver")
+    assert experience.stats(database)["uses"] == 5
+
+
+def test_invalid_usage_rejected_before_creating_history(database):
+    for tool, task, result in (
+        ("missing", "test", "success"),
+        ("gold", " ", "partial"),
+        ("gold", "test", "nope"),
+        ("roadstart", "test", "success"),
+    ):
+        with pytest.raises(ValueError):
+            record(database, task, tool, outcome=result)
+    assert not history.sessions(database)

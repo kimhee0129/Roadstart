@@ -1,6 +1,9 @@
 """Task-bound tool experience. The caller owns the database migration transaction."""
 
-from .history import can_evaluate
+import json
+
+from .db import now, touch_session
+from .history import can_evaluate, require_evaluable
 
 
 def initialize(db):
@@ -37,22 +40,192 @@ def initialize(db):
             CREATE UNIQUE INDEX evaluations_user_context
             ON evaluations(session_id,tool_id,context,scope) WHERE author='user'
         """)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS tool_uses (
+            session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            task_id TEXT NOT NULL, tool_id TEXT NOT NULL,
+            outcome TEXT NOT NULL CHECK(outcome IN ('success','partial','failure','unknown')),
+            trial INTEGER NOT NULL, notes TEXT NOT NULL, recommended INTEGER,
+            created TEXT NOT NULL, updated TEXT NOT NULL,
+            PRIMARY KEY(session_id,task_id,tool_id)
+        )
+    """)
+    db.execute("CREATE INDEX IF NOT EXISTS uses_tool ON tool_uses(tool_id,created)")
 
 
 def evidence(db):
     """Count historical entries without task IDs at most once per tool/chat."""
-    return {
-        row["tool_id"]: {
-            "evaluation_count": row["evaluated"],
-            "uses": 0,
-            "last_used": None,
-            "summary": "",
-        }
-        for row in db.execute("""
-            SELECT tool_id,count(*) AS evaluated FROM (
+    tools = {}
+    for row in db.execute("""
+        WITH counts AS (
+            SELECT tool_id,count(*) AS evaluation_count FROM (
                 SELECT DISTINCT tool_id,session_id,task_id FROM evaluations
                 WHERE author='agent'
             ) GROUP BY tool_id
+        ), uses AS (
+            SELECT tool_id,count(*) AS uses,max(created) AS last_used FROM tool_uses GROUP BY tool_id
+        )
+        SELECT ids.tool_id,coalesce(evaluation_count,0),coalesce(uses,0),last_used
+        FROM (SELECT tool_id FROM counts UNION SELECT tool_id FROM uses) ids
+        LEFT JOIN counts USING(tool_id) LEFT JOIN uses USING(tool_id)
+    """):
+        ident, count, uses, last = row
+        if can_evaluate(ident):
+            tools[ident] = {
+                "evaluation_count": count,
+                "uses": uses,
+                "last_used": last,
+                "summary": "",
+            }
+    return tools
+
+
+def used_for_task(db, session_id, task_id):
+    return [
+        row[0]
+        for row in db.execute(
+            """SELECT tool_id FROM tool_uses WHERE session_id=? AND task_id=?
+               ORDER BY created,rowid""",
+            (session_id, task_id),
+        )
+    ]
+
+
+def _usage_row(row):
+    item = dict(row)
+    item["trial"] = bool(item["trial"])
+    if item["recommended"] is not None:
+        item["recommended"] = bool(item["recommended"])
+    return item
+
+
+def record_use(
+    database,
+    *,
+    session_id,
+    project,
+    task_id,
+    tool_id,
+    outcome="unknown",
+    trial=False,
+    notes="",
+):
+    """One usage per tool/task, including alternatives not recommended by Roadstart."""
+    require_evaluable(tool_id)
+    task_id = " ".join(task_id.split())
+    if not task_id:
+        raise ValueError("A task ID is required.")
+    if outcome not in {"success", "partial", "failure", "unknown"}:
+        raise ValueError("Unknown tool outcome.")
+    with database.connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if not db.execute("SELECT 1 FROM tools WHERE id=?", (tool_id,)).fetchone():
+            raise ValueError("Select a registered tool.")
+        stamp = now()
+        touch_session(db, session_id, project, stamp)
+        rec = db.execute(
+            """SELECT ranking FROM recommendations WHERE session_id=? AND task_id=?
+               ORDER BY updated DESC,rowid DESC LIMIT 1""",
+            (session_id, task_id),
+        ).fetchone()
+        ranking = json.loads(rec[0]) if rec else []
+        recommended = any(t["id"] == tool_id for t in ranking) if ranking else None
+        # Keep the adoption decision and date as they were at first use even if
+        # a later retry changes the recommendation or fills in the outcome.
+        row = db.execute(
+            """INSERT INTO tool_uses(session_id,task_id,tool_id,outcome,trial,notes,
+                                     recommended,created,updated)
+               VALUES (?,?,?,?,?,?,?,?,?)
+               ON CONFLICT(session_id,task_id,tool_id) DO UPDATE SET
+                 outcome=CASE WHEN excluded.outcome='unknown' THEN tool_uses.outcome ELSE excluded.outcome END,
+                 trial=max(excluded.trial,tool_uses.trial),
+                 notes=coalesce(nullif(excluded.notes,''),tool_uses.notes),updated=excluded.updated
+               RETURNING *""",
+            (
+                session_id,
+                task_id,
+                tool_id,
+                outcome,
+                trial,
+                notes.strip(),
+                recommended,
+                stamp,
+                stamp,
+            ),
+        ).fetchone()
+    return _usage_row(row)
+
+
+def stats(database):
+    """Report observed task/tool pairs, never inferred from notes or model calls."""
+    with database.connect() as db:
+        db.execute("BEGIN")
+        counts = evidence(db)
+        tools = [
+            dict(row)
+            for row in db.execute("""
+            SELECT ids.tool_id,coalesce(t.name,ids.tool_id) AS name,
+                coalesce(t.kind,substr(ids.tool_id,1,instr(ids.tool_id,':')-1)) AS kind,
+                count(u.tool_id) AS uses, coalesce(sum(u.trial),0) AS trials,
+                count(*) FILTER (WHERE u.outcome='success') AS success,
+                count(*) FILTER (WHERE u.outcome='partial') AS partial,
+                count(*) FILTER (WHERE u.outcome='failure') AS failure,
+                count(*) FILTER (WHERE u.outcome='unknown') AS unknown,
+                max(u.created) AS last_used
+            FROM (SELECT id AS tool_id FROM tools UNION SELECT tool_id FROM tool_uses) ids
+            LEFT JOIN tools t ON t.id=ids.tool_id
+            LEFT JOIN tool_uses u ON u.tool_id=ids.tool_id
+            GROUP BY ids.tool_id ORDER BY uses DESC, name, ids.tool_id
         """)
-        if can_evaluate(row["tool_id"])
+        ]
+        for tool in tools:
+            tool["evaluation_count"] = counts.get(tool["tool_id"], {}).get(
+                "evaluation_count", 0
+            )
+        # Count a task once even when several candidates were adopted. Tasks
+        # with missing telemetry have an unknown outcome, not a rejection.
+        recommended, tracked, adopted = db.execute("""
+            WITH recorded AS (
+                SELECT session_id,task_id,max(recommended) AS adopted
+                FROM tool_uses WHERE recommended IS NOT NULL GROUP BY session_id,task_id
+            ), candidates AS (
+                SELECT session_id,task_id FROM recommendations
+                WHERE task_id<>'' AND json_array_length(ranking)>0
+                UNION SELECT session_id,task_id FROM recorded
+            )
+            SELECT count(*),count(adopted),coalesce(sum(adopted),0)
+            FROM candidates LEFT JOIN recorded USING(session_id,task_id)
+        """).fetchone()
+        categories = [
+            dict(row)
+            for row in db.execute("""
+            SELECT coalesce(c.category,'Uncategorized') AS category,count(*) AS uses
+            FROM tool_uses u LEFT JOIN tool_categories c USING(tool_id)
+            GROUP BY coalesce(c.category,'Uncategorized') ORDER BY uses DESC,category
+        """)
+        ]
+        daily = [
+            dict(row)
+            for row in db.execute("""
+            SELECT date(created) AS date,count(*) AS uses FROM tool_uses GROUP BY date ORDER BY date
+        """)
+        ]
+        recent = [
+            _usage_row(row)
+            for row in db.execute("""
+            SELECT u.*,s.project FROM tool_uses u JOIN sessions s ON u.session_id=s.id
+            ORDER BY u.updated DESC,u.rowid DESC LIMIT 50
+        """)
+        ]
+    return {
+        "uses": sum(t["uses"] for t in tools),
+        "trials": sum(t["trials"] for t in tools),
+        "recommended_tasks": recommended,
+        "tracked_tasks": tracked,
+        "adopted_tasks": adopted,
+        "adoption_rate": adopted / tracked if tracked else None,
+        "tools": tools,
+        "categories": categories,
+        "daily": daily,
+        "recent": recent,
     }
