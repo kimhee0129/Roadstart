@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "roadstart"
-version = "0.1.0"
+dynamic = ["version"]
 description = "A local, experience-based tool advisor for Windows Codex."
 requires-python = ">=3.11"
 license = "MIT"
@@ -24,6 +24,9 @@ test = ["pytest>=8", "playwright>=1.50,<2"]
 
 [tool.setuptools.packages.find]
 include = ["roadstart*"]
+
+[tool.setuptools.dynamic]
+version = {attr = "roadstart.__version__"}
 
 [tool.setuptools.package-data]
 roadstart = ["web/*", "integration/*"]

@@ -13,6 +13,7 @@ from pathlib import Path
 
 import yaml
 
+from . import __version__
 from .plugin_skills import PluginSkills
 from .skill_scope import repository_skill_id, skill_root
 
@@ -91,7 +92,7 @@ def connection():
         call(
             "initialize",
             {
-                "clientInfo": {"name": "roadstart", "version": "0.1.0"},
+                "clientInfo": {"name": "roadstart", "version": __version__},
                 "capabilities": {"experimentalApi": True},
             },
         )

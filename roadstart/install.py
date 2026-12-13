@@ -6,10 +6,13 @@ import re
 import tempfile
 from pathlib import Path
 
+from . import __version__
 from .config import data_dir
 
-START = "<!-- Roadstart 0.2.0 managed -->"
-START_PATTERN = r"<!-- Roadstart (?:0\.1\.\d+|0\.2\.0) managed -->"
+START = f"<!-- Roadstart {__version__} managed -->"
+START_PATTERN = (
+    r"<!-- Roadstart (?:0\.1\.\d+|" + re.escape(__version__) + r") managed -->"
+)
 END = "<!-- End Roadstart -->"
 MARK = "<!-- Installed by Roadstart -->"
 RULE = """Consult the roadstart skill and local CLI once before selecting tools for a new task.

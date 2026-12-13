@@ -29,4 +29,5 @@ if (-not $NoPath) {
         New-Item -ItemType File -Path (Join-Path $BinDir '.roadstart-path') -Force | Out-Null
     }
 }
-Write-Output "Installed Roadstart 0.1.0. Start with Scripts/start.ps1. CLI: $Launcher"
+$InstalledVersion = & $Launcher --version
+Write-Output "Installed Roadstart $InstalledVersion. Start with Scripts/start.ps1. CLI: $Launcher"
