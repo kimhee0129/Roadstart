@@ -44,6 +44,9 @@ def parser():
     )
     for command in (evaluate, edit):
         command.add_argument(
+            "--bug-note", help="Possible tool bug, including version and conditions"
+        )
+        command.add_argument(
             "feedback", help="Observation or user feedback in any language"
         )
         command.add_argument(
@@ -57,6 +60,11 @@ def parser():
     evaluate.add_argument("--author", choices=["user", "agent"], default="agent")
     evaluate.add_argument("--scope", choices=["task", "preference"], default="task")
     for command in (recommend, evaluate):
+        command.add_argument(
+            "--task",
+            dest="task_id",
+            help="Reuse the same ID for one task, including retries",
+        )
         command.add_argument(
             "--session",
             default=os.getenv("CODEX_THREAD_ID") or os.getenv("CODEX_SESSION_ID"),
@@ -104,6 +112,7 @@ def endpoint(args):
             (
                 {
                     "feedback": args.feedback,
+                    "bug_note": args.bug_note,
                     "guidance": args.guidance,
                     "original_feedback": args.original_feedback,
                 }
@@ -128,6 +137,8 @@ def endpoint(args):
     if not args.session:
         raise ValueError("Codex 채팅 밖에서는 --session ID를 지정해 주세요.")
     common = {"session_id": args.session, "project": args.project}
+    if args.task_id:
+        common["task_id"] = args.task_id
     if cmd == "recommend":
         return (
             "POST",
@@ -140,6 +151,7 @@ def endpoint(args):
         {
             **common,
             "original_feedback": args.original_feedback or "",
+            "bug_note": args.bug_note or "",
             "guidance": args.guidance or "",
             **{
                 k: getattr(args, k)

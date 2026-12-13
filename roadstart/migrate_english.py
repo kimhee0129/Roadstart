@@ -48,7 +48,9 @@ def convert(db, translations=None):
                 "UPDATE recommendations SET query=?,query_key=?,ranking=? WHERE rowid=?",
                 (
                     query,
-                    " ".join(query.casefold().split()),
+                    row["query_key"]
+                    if row["task_id"]
+                    else " ".join(query.casefold().split()),
                     encode(items),
                     row["rowid"],
                 ),

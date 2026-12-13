@@ -35,11 +35,16 @@ class SessionInput(Input):
 class Query(SessionInput):
     query: Text
     cwd: str = ""
+    task_id: Short | None = None
 
 
 class Feedback(SessionInput):
     tool_id: Short
     context: Text
+    task_id: Short | None = None
+    bug_note: Annotated[
+        str, StringConstraints(strip_whitespace=True, max_length=1000)
+    ] = ""
     feedback: Text
     original_feedback: Annotated[str, StringConstraints(max_length=4000)] = ""
     guidance: Annotated[
@@ -51,6 +56,9 @@ class Feedback(SessionInput):
 
 class Edit(Input):
     feedback: Text
+    bug_note: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] | None
+    ) = None
     original_feedback: Annotated[str, StringConstraints(max_length=4000)] | None = None
     guidance: (
         Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] | None
@@ -212,7 +220,7 @@ def create_app(database=None, router_factory=Router):
 
     @app.post("/api/evaluations")
     def feedback(payload: Feedback):
-        return history.evaluate(database, **payload.model_dump())
+        return history.evaluate(database, **payload.model_dump(exclude_none=True))
 
     @app.patch("/api/evaluations/{ident}")
     def edit(ident: int, payload: Edit):

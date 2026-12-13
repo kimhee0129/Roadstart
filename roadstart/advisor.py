@@ -168,7 +168,13 @@ def merge(groups):
     return sorted(scores, key=scores.get, reverse=True)[:16]
 
 
-def recommend(database, router, query, session_id, project, cwd=""):
+def recommend(database, router, query, session_id, project, cwd="", task_id=None):
+    query_key = " ".join(query.casefold().split())
+    task_id = (
+        " ".join(task_id.split())
+        if task_id
+        else ("q-" + hashlib.sha256(query_key.encode()).hexdigest()[:20])
+    )
     with database.connect() as db:
         db.execute("BEGIN")
         excluded = unavailable(db, cwd)
@@ -273,16 +279,18 @@ def recommend(database, router, query, session_id, project, cwd=""):
     with database.connect() as db:
         touch_session(db, session_id, project, stamp)
         db.execute(
-            """INSERT INTO recommendations(session_id,query_key,query,ranking,mode,updated)
-               VALUES (?,?,?,?,?,?) ON CONFLICT(session_id,query_key)
-                   DO UPDATE SET query=excluded.query,ranking=excluded.ranking,mode=excluded.mode,updated=excluded.updated""",
+            """INSERT INTO recommendations(session_id,query_key,query,ranking,mode,updated,task_id)
+               VALUES (?,?,?,?,?,?,?) ON CONFLICT(session_id,query_key)
+                   DO UPDATE SET query=excluded.query,ranking=excluded.ranking,mode=excluded.mode,
+                                 updated=excluded.updated,task_id=excluded.task_id""",
             (
                 session_id,
-                " ".join(query.casefold().split()),
+                "task:" + task_id,
                 query,
                 encode(ranking),
                 mode,
                 stamp,
+                task_id,
             ),
         )
     return {
@@ -290,6 +298,7 @@ def recommend(database, router, query, session_id, project, cwd=""):
         "mode": mode,
         "warning": None,
         "session_id": session_id,
+        "task_id": task_id,
     }
 
 
@@ -298,7 +307,7 @@ def session_detail(database, session_id):
     if not records:
         raise KeyError(session_id)
     recs = database.rows(
-        "SELECT query,ranking,mode,updated FROM recommendations WHERE session_id=? ORDER BY updated DESC",
+        "SELECT task_id,query,ranking,mode,updated FROM recommendations WHERE session_id=? ORDER BY updated DESC",
         (session_id,),
     )
     for record in recs:
