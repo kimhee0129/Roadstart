@@ -3,32 +3,38 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="light" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#0b0c0e" />
     <title>Roadstart</title>
     <link rel="icon" href="/mark.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/app.css" />
+    <link rel="stylesheet" href="/analytics.css" />
     <script type="module" src="/app.js"></script>
   </head>
   <body>
     <a class="skip" href="#main">본문으로 이동</a>
-    <aside class="rail">
-      <a class="brand" href="#overview"
-        ><img src="/mark.svg" alt="" />Roadstart</a
-      >
-      <nav aria-label="주 메뉴" id="nav"></nav>
-      <select id="language" aria-label="언어">
-        <option lang="ko" value="ko">한국어</option>
-        <option lang="en" value="en">English</option>
-      </select>
-      <footer>
-        <i class="dot"></i><span>로컬 워크스페이스</span
-        ><small id="version"></small>
-      </footer>
-    </aside>
+    <header class="mast">
+      <div class="mast-inner">
+        <a class="brand" href="#overview"
+          ><img src="/mark.svg" alt="" />Roadstart</a
+        >
+        <nav aria-label="주 메뉴" id="nav"></nav>
+        <label class="locale">
+          <svg class="icon" aria-hidden="true">
+            <use href="/icons.svg#globe" />
+          </svg>
+          <select id="language" aria-label="언어">
+            <option lang="ko" value="ko">한국어</option>
+            <option lang="en" value="en">English</option>
+          </select>
+        </label>
+      </div>
+    </header>
     <main id="main" tabindex="-1">
       <div id="content" aria-busy="true">불러오는 중…</div>
     </main>
-    <dialog id="dialog">
+    <footer><span>로컬 워크스페이스</span><small id="version"></small></footer>
+    <dialog id="dialog" aria-labelledby="dialog-title">
       <div class="dialog-top">
         <h2 id="dialog-title"></h2>
         <button

@@ -27,7 +27,7 @@ const pages = {
   catalog: "library-big",
   sessions: "messages-square",
   evaluations: "notebook-pen",
-  settings: "settings-2",
+  settings: "cog",
 };
 const content = document.querySelector("#content");
 document.querySelector(".skip").addEventListener("click", (event) => {
@@ -53,7 +53,7 @@ function localize() {
   nav.innerHTML = Object.entries(pages)
     .map(
       ([key, symbol]) =>
-        `<a href="#${key}" data-page="${key}">${icon(symbol)}${t(key)}</a>`,
+        `<a href="#${key}" data-page="${key}" title="${t(key)}">${icon(symbol)}${t(key)}</a>`,
     )
     .join("");
 }
@@ -61,7 +61,7 @@ localize();
 content.textContent = t("loading");
 api("health")
   .then(({ version }) => {
-    document.querySelector("#version").textContent = version;
+    document.querySelector("#version").textContent = "Roadstart v" + version;
   })
   .catch(() => {});
 languagePicker.addEventListener("change", async () => {
