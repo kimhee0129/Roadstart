@@ -176,20 +176,19 @@ const statuses = {
   versionMissing: (tool) => !tool.installed_version,
 };
 function toolRow(tool) {
-  const labels = [
-    tool.is_new ? t("new") : t("verifiedUses", number(tool.uses)),
-    tool.installed_version,
-    ...tool.categories,
-  ].filter(Boolean);
+  const labels = tool.categories.length
+    ? tool.categories.join(" · ")
+    : t("uncategorized");
   const description = [tool.workspace, tool.description]
     .filter(Boolean)
     .join(" · ");
-  return `<button class="row" data-action="tool" data-id="${esc(tool.id)}">
+  return `<button class="row tool-entry" data-action="tool" data-id="${esc(tool.id)}">
     <span class="tool-icon">${icon(glyph[tool.kind])}</span>
-    <span class="grow"><span class="title">${esc(tool.name)}</span>
-    <span class="meta ellipsis">${esc(description)}</span>
-    <span class="tool-tags">${labels.map((label) => `<span>${esc(label)}</span>`).join("")}</span></span>
-    ${kindTag(tool.kind)}</button>`;
+    <span class="grow"><span class="title">${esc(tool.name)}${tool.installed_version ? ` <small>${esc(tool.installed_version)}</small>` : ""}</span>
+    <span class="meta ellipsis">${esc(description)}</span></span>
+    <span class="tool-category ellipsis" title="${esc(labels)}">${esc(labels)}</span>
+    <span class="tool-count">${tool.is_new ? t("new") : t("verifiedUses", number(tool.uses))}</span>
+    ${kindTag(tool.kind)}${icon("chevron-right")}</button>`;
 }
 function catalogRows() {
   const filter = needle.trim().toLocaleLowerCase();
@@ -217,12 +216,13 @@ function catalogRows() {
   const size = 24,
     max = Math.max(1, Math.ceil(rows.length / size));
   page = Math.min(page, max - 1);
-  return `<p class="meta">${t("toolsFound", number(rows.length))}</p><div class="tablepanel panel">${
-    rows
-      .slice(page * size, (page + 1) * size)
-      .map(toolRow)
-      .join("") || empty(t("noTools"))
-  }</div>
+  return `<p class="meta">${t("toolsFound", number(rows.length))}</p><div class="tablepanel panel">
+   ${rows.length ? `<div class="tool-entry column-head" aria-hidden="true"><span></span><span>${t("tool")}</span><span>${t("categories")}</span><span>${t("uses")}</span><span>${t("type")}</span></div>` : ""}${
+     rows
+       .slice(page * size, (page + 1) * size)
+       .map(toolRow)
+       .join("") || empty(t("noTools"))
+   }</div>
   ${max > 1 ? `<div class="pager"><button data-action="prev" ${page === 0 ? "disabled" : ""}>${t("prev")}</button><span class="meta">${page + 1} / ${max}</span><button data-action="next" ${page + 1 >= max ? "disabled" : ""}>${t("next")}</button></div>` : ""}`;
 }
 function filterButtons() {
@@ -460,7 +460,16 @@ async function perform(action, id) {
       page = 0;
       document.querySelector("#filters").innerHTML = filterButtons();
     } else page += action === "prev" ? -1 : 1;
-    document.querySelector("#catalog-rows").innerHTML = catalogRows();
+    const list = document.querySelector("#catalog-rows");
+    list.innerHTML = catalogRows();
+    if (action !== "tab") {
+      list.querySelector("button")?.focus({ preventScroll: true });
+      document.querySelector(".toolbar").scrollIntoView({ block: "start" });
+    } else {
+      document
+        .querySelector("#filters [aria-pressed=true]")
+        .focus({ preventScroll: true });
+    }
     return;
   }
   if (action === "tool") return showTool(id);
