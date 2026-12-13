@@ -110,7 +110,12 @@ function browserSession(cwd) {
   };
 }
 function workspacePicker(roots) {
-  if (!roots.includes(workspace)) workspace = "";
+  if (workspace && !roots.includes(workspace)) {
+    workspace = "";
+    sessionStorage.removeItem("roadstart.workspace");
+    lastAnswer = null;
+    recommendError = "";
+  }
   if (!roots.length) return "";
   const options = roots
     .map((root) => {
@@ -495,9 +500,13 @@ async function perform(action, id) {
           `<a href="#catalog" data-action="cancel">${t("registerFirst")}</a>`,
         ),
       );
+    const session = browserSession(workspace);
+    const task = sessionStorage.getItem("roadstart.task:" + session.session_id);
     return modal(
       t("addFeedback"),
-      `<form id="note-form"><label class="field">${t("tool")}<select name="tool_id">${tools.map((t) => `<option value="${esc(t.id)}">${esc(t.name)} · ${names[t.kind]}${t.workspace ? " · " + esc(t.workspace) : ""}</option>`).join("")}</select></label>
+      `<form id="note-form" data-task="${esc(task)}">
+      <p class="meta">${esc(session.project)}${task ? " · " + t("taskId") + " · " + esc(task) : ""}</p>
+      <label class="field">${t("tool")}<select name="tool_id">${tools.map((tool) => `<option value="${esc(tool.id)}">${esc(tool.name)} · ${names[tool.kind]}${tool.workspace ? " · " + esc(tool.workspace) : ""}</option>`).join("")}</select></label>
       <label class="field">${t("scope")}<select name="scope"><option value="task">${t("thisTask")}</option><option value="preference">${t("persistent")}</option></select></label>
       <label class="field">${t("context")}<input placeholder="${t("example")}" name="context" required maxlength="4000"></label>
       <label class="field">${t("feedback")}<textarea name="feedback" placeholder="${t("feedbackHint")}" required rows="3" maxlength="4000"></textarea></label><label class="field">${t("originalOptional")}<textarea name="original_feedback" rows="2" maxlength="4000" placeholder="${t("originalHint")}"></textarea></label><div class="form-error" role="alert"></div><button class="primary">${t("record")}</button></form>`,
@@ -577,9 +586,7 @@ document.addEventListener("submit", async (e) => {
     label = submit.textContent;
   submit.disabled = true;
   submit.textContent = t("busy");
-  const session = browserSession(
-    form.id === "recommend-form" ? values.cwd || "" : "",
-  );
+  const session = browserSession(workspace);
   try {
     if (form.id === "recommend-form") {
       advisePending = true;
@@ -595,6 +602,11 @@ document.addEventListener("submit", async (e) => {
       if (workspace === (values.cwd || "")) {
         lastAnswer = result;
         lastQuery = values.query;
+        if (result.task_id)
+          sessionStorage.setItem(
+            "roadstart.task:" + session.session_id,
+            result.task_id,
+          );
       }
       advisePending = false;
     } else if (form.id === "add-form") {
@@ -602,6 +614,8 @@ document.addEventListener("submit", async (e) => {
       close();
       notice(result.warning || t("added"), !!result.warning);
     } else if (form.id === "note-form") {
+      if (values.scope === "task" && form.dataset.task)
+        values.task_id = form.dataset.task;
       await api("evaluations", "POST", {
         ...values,
         ...session,

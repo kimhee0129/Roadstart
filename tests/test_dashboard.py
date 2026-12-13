@@ -191,9 +191,21 @@ def test_trial_confidence_and_discovery(dashboard):
             page.set_default_timeout(5000)
             page.goto(dashboard)
             page.get_by_label("언어", exact=True).select_option("en")
+
+            def workspace(route):
+                data = route.fetch().json()
+                data["workspaces"] = ["E:/projects/Example"]
+                route.fulfill(json=data)
+
+            page.route("**/api/overview", workspace)
+            page.reload()
+            page.get_by_label("Project for recommendations").select_option(
+                label="Example"
+            )
             page.get_by_label("Task", exact=True).fill("Render with python")
             recommend = page.get_by_role("button", name="Get recommendations")
-            recommend.click()
+            with page.expect_response(dashboard + "/api/recommend") as first:
+                recommend.click()
             page.get_by_text("Suggested trial", exact=True).wait_for()
             assert "Unverified" in page.locator(".confidence").inner_text()
             assert "36%" not in page.locator(".confidence").inner_text()
@@ -214,6 +226,17 @@ def test_trial_confidence_and_discovery(dashboard):
             page.get_by_text("render checks", exact=True).wait_for()
             assert page.get_by_text("Suggested trial", exact=True).count() == 0
             assert "36%" in page.locator(".confidence").inner_text()
+            page.get_by_role("link", name="Evaluations").click()
+            page.get_by_role("button", name="Add feedback").click()
+            page.get_by_label("Task context").fill("checks")
+            page.get_by_label("Feedback", exact=True).fill("keep the setup")
+            with page.expect_request(dashboard + "/api/evaluations") as req:
+                page.get_by_role("button", name="Record", exact=True).click()
+            sent = req.value.post_data_json
+            assert sent["session_id"] == first.value.json()["session_id"]
+            assert sent["project"] == "Example"
+            assert sent["task_id"] == first.value.json()["task_id"]
+            page.get_by_role("dialog").wait_for(state="hidden")
         finally:
             browser.close()
 

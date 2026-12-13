@@ -696,6 +696,12 @@ summary {
   margin: 0;
   list-style: none;
 }
+.rank-flow > div:first-child {
+  text-align: right;
+}
+.rank-flow > div:first-child li {
+  flex-direction: row-reverse;
+}
 .rank-flow li {
   height: 40px;
   display: flex;
