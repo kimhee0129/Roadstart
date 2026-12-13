@@ -12,7 +12,7 @@ Last time, Codex had to search twice because the first pass skipped the hidden `
 
 Codex decides what to run. You can open the dashboard to see what came up in search, why a tool moved up the list and what Codex actually used.
 
-![Roadstart workspace with sample activity, recent sessions and the tool catalog](docs/dashboard.png)
+![Roadstart overview showing sample requests, the top recommendation for each, the tools used and their outcomes](docs/dashboard.png)
 
 ## Get your first recommendation
 
@@ -32,21 +32,22 @@ The installer creates an isolated Python environment, adds the CLI to your user 
 
 **API costs.** Recommendations require Gemini Hydrogen and embeddings through OpenRouter. The first request can make many billable calls to index your catalog. Roadstart reuses unchanged vectors. Changing the embedding model rebuilds the index on the next request.
 
-## Explore the dashboard
+## Why did Codex choose this tool?
 
-| Dashboard | What you can learn |
-| --- | --- |
-| [Overview](http://127.0.0.1:47327/) | Describe a task, open a recommended tool or revisit a recent session. The numbers are lifetime totals. The small charts cover the past 14 days in UTC. |
-| [Catalog](http://127.0.0.1:47327/#catalog) | Find a tool by capability, inspect its commands or functions and spot tools you haven't tried. |
-| [Sessions](http://127.0.0.1:47327/#sessions) | Compare keyword, vector and combined search ranks with Hydrogen's final picks. See which preferences influenced the result. Older sessions may lack these details. |
-| [Evaluations](http://127.0.0.1:47327/#evaluations) | Search notes by tool or task. Filter by author to separate your feedback from Codex's observations, or read Hydrogen's summaries. |
-| [Analytics](http://127.0.0.1:47327/#analytics) | See how often each tool gets used, how those tasks turn out and how often Codex follows a recommendation. |
+1. After asking Codex about `NODE_VERSION`, find the request in [Overview](http://127.0.0.1:47327/). Each recent task shows the top pick alongside what Codex used and how it went. If Hydrogen suggested a tool you still haven't tried, you can also see why it might help.
+2. For an older request, search [Sessions](http://127.0.0.1:47327/#sessions) by request text, project, tool or task ID. Filter for **Used other tools** to find choices outside the recommendations, or choose **Group by chat** to see related tasks together.
+3. Open a task and switch between **Vector**, **Keyword** and **Fusion** to compare search ranks with Hydrogen's picks. **Supplied preferences** lists the preferences it received. If Hydrogen explains how they influenced the choice, that explanation appears under **Preference impact**.
+4. Find `rg` in the [Catalog](http://127.0.0.1:47327/#catalog) to review its recent uses, outcomes and upgrade history. In [Evaluations](http://127.0.0.1:47327/#evaluations), filter by author to separate your feedback from Codex's observations. Confirm a review to have Hydrogen summarize the observations. You can still open the source notes.
 
-Run `roadstart categorize` to have Hydrogen group new and changed tools by task. Use `--limit 24` for one batch or `--force` to revisit existing labels. A tool may appear in several categories, so their totals can overlap.
+**Confidence** estimates how likely a tool is to solve this particular task. Hydrogen can give a number once Codex has evaluated the tool on **three distinct tasks**, even in one chat. Older entries without task IDs count at most once per tool per chat. An unverified tool can still be a good fit.
 
-**Adoption** is the share of tasks where Codex used at least one recommended tool. It only includes tasks with both a recommendation and recorded use.
+## Read the usage charts
 
-**Confidence** estimates how likely a tool is to solve this task. It appears after agent evaluations on **three distinct tasks**, even within one chat. Older entries without task IDs count at most once per tool per chat. Actual outcomes are tracked separately.
+The [Overview](http://127.0.0.1:47327/) totals cover all recorded activity. The small charts show the last 14 days in UTC. Open [Analytics](http://127.0.0.1:47327/#analytics) to explore the details.
+
+- **Uses by category.** Select a category to see outcomes by tool. A tool can belong to several categories, so counts can overlap. Run `roadstart categorize` to classify new and changed tools. Use `--limit 24` for one batch or `--force` to revisit existing labels.
+- **Search and Hydrogen top picks.** Choose a search method and open an example where its first choice differed from Hydrogen's. Only tasks with both top picks on record count. Check the outcome before drawing conclusions about the change.
+- **Adoption rate.** Of the tasks with a known ranking at first use, how many used at least one recommended tool? A retry can change the saved ranking. It leaves the original adoption record intact.
 
 ## Follow a task in PowerShell
 
@@ -84,7 +85,7 @@ roadstart upgrades cli:rg
 
 `discover` gives Codex search directions for GitHub, the MCP Registry, skills.sh or the Codex Plugin Marketplace. Codex searches with public keywords, checks the source and asks before installing or trying a tool. After a trial it reports the result and asks whether to use the tool again, retry or remove it. Removal needs separate approval. Add `--trial` to `roadstart use` when recording an approved trial.
 
-`upgrade` returns an inventory for Codex to check. It accepts `--all`, a tool ID or `--kind` with `cli`, `mcp`, `skill` or `plugin`. Codex checks versions and local changes, groups bundled skills under their plugin and presents a plan. **Only changes you approve are applied.** After verification, run `roadstart sync` or re-register the updated CLI.
+To check everything, ask Codex to run `roadstart upgrade --all` as shown in the [Catalog](http://127.0.0.1:47327/#catalog). The command lists tools for review. You can narrow the list to a tool ID or use `--kind` with `cli`, `mcp`, `skill` or `plugin`. Codex checks versions and local changes, groups bundled skills under their plugin and presents a plan. **Only changes you approve are applied.** After verification, run `roadstart sync` or re-register the updated CLI.
 
 Record each result with `roadstart report-upgrade TOOL --status STATUS`. Use `checked` with `--from-version` or `--latest-version`, `verified` with `--to-version` and verification `--notes`, or `failed` / `skipped` with an explanation. Use `--source` for the installation source. View the full history with `roadstart upgrades`.
 
