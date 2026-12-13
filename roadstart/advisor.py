@@ -490,16 +490,27 @@ def session_detail(database, session_id):
     )
     used = defaultdict(list)
     for row in database.rows(
-        "SELECT task_id,tool_id FROM tool_uses WHERE session_id=? ORDER BY created",
+        """SELECT u.task_id,u.tool_id,coalesce(t.name,u.tool_id) AS name,
+                  u.outcome,u.trial,u.recommended,u.notes,u.created,u.updated
+           FROM tool_uses u LEFT JOIN tools t ON t.id=u.tool_id
+           WHERE u.session_id=? ORDER BY u.created,u.rowid""",
         (session_id,),
     ):
-        used[row["task_id"]].append(row["tool_id"])
+        row["trial"] = bool(row["trial"])
+        if row["recommended"] is not None:
+            row["recommended"] = bool(row["recommended"])
+        used[row["task_id"]].append(row)
     for record in recs:
         record["ranking"] = json.loads(record["ranking"])
         record["trace"] = json.loads(record["trace"]) if record["trace"] else None
-        record["used_tools"] = used[record["task_id"]]
+        record["uses"] = used.pop(record["task_id"], [])
+        record["used_tools"] = [item["tool_id"] for item in record["uses"]]
     return {
         **records[0],
         "recommendations": recs,
+        "unranked_tasks": [
+            {"task_id": task_id, "uses": items, "ranking": []}
+            for task_id, items in used.items()
+        ],
         "evaluations": experiences(database, session_id),
     }

@@ -18,6 +18,7 @@ from . import (
     config,
     experience,
     history,
+    journal,
     management,
 )
 from .codex import CodexError
@@ -225,7 +226,7 @@ def create_app(database=None, router_factory=Router):
         return {"app": "roadstart", "version": __version__, "pid": os.getpid()}
 
     @app.get("/api/overview")
-    def overview():
+    def overview(insights: bool = False):
         with database.connect() as db:
             db.execute("BEGIN")
             roots = sorted({str(path) for path in catalog_roots(db).values() if path})
@@ -234,6 +235,7 @@ def create_app(database=None, router_factory=Router):
                 for r in db.execute("SELECT kind,count(*) FROM tools GROUP BY kind")
             }
             calls = billing.usage_totals(db)
+            extra = journal.highlights(db) if insights else {}
             # Daily counts reflect the latest edit of each existing record.
             # Uses have an immutable creation timestamp even if their outcome changes.
             today = datetime.now(UTC).date()
@@ -259,6 +261,7 @@ def create_app(database=None, router_factory=Router):
             "workspaces": roots,
             "usage": calls,
             "key_set": bool(config.api_key()),
+            **extra,
             **totals,
             "activity": {"days": days, **activity},
             "last_sync": database.settings().get("last_sync"),
@@ -354,6 +357,11 @@ def create_app(database=None, router_factory=Router):
     @app.get("/api/sessions")
     def sessions():
         return history.sessions(database)
+
+    @app.get("/api/tasks")
+    def task_list():
+        with database.connect() as db:
+            return journal.tasks(db)
 
     @app.post("/api/use")
     def record_usage(payload: Use):
