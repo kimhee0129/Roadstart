@@ -1,21 +1,123 @@
 import { language, number, t } from "./i18n.js";
 import { api, date, empty, esc, head, icon, kindTag } from "./ui.js";
 
+function label(ko, en) {
+  return language === "ko" ? ko : en;
+}
+
+function overview(data) {
+  const rate = data.adoption_rate;
+  const percent =
+    rate == null
+      ? "—"
+      : new Intl.NumberFormat(language, {
+          style: "percent",
+          maximumFractionDigits: 1,
+        }).format(rate);
+  const ratio = data.tracked_tasks
+    ? `${number(data.adopted_tasks)} / ${number(data.tracked_tasks)}`
+    : t("noTracked");
+  const stats = [
+    [t("recordedUses"), number(data.uses)],
+    [t("trialUses"), number(data.trials)],
+    [label("채택률 집계 대상", "Eligible tasks"), number(data.tracked_tasks)],
+    [t("adoption"), percent],
+  ];
+  const ring =
+    rate == null
+      ? ""
+      : `
+    <svg class="adoption-ring" viewBox="0 0 40 40" aria-hidden="true">
+      <circle cx="20" cy="20" r="17" stroke="var(--line)"/>
+      <circle cx="20" cy="20" r="17" stroke="currentColor" pathLength="100"
+        transform="rotate(-90 20 20)" stroke-dasharray="${rate * 100} 100"/>
+    </svg>`;
+  return `<section class="stats panel usage-stats" aria-label="${t("allTime")}">${stats
+    .map(
+      ([key, value], i) =>
+        `<div class="stat"><div>${key}</div><strong>${value}</strong>${i === 3 ? ring : ""}</div>`,
+    )
+    .join("")}</section>
+    <details class="count-rule">
+      <summary>${icon("chevron-right")}${label("집계 기준", "How counts work")}</summary>
+      <p>${t("countRule")} ${t("recommendedTotal", number(data.recommended_tasks))}</p>
+      <p>${t("adoptionNote")} · ${ratio}</p>
+    </details>`;
+}
+
+function expandable(items, count) {
+  const initial = items.slice(0, count).join("");
+  if (items.length <= count) return initial;
+  const n = number(items.length - count);
+  return `${initial}<details class="usage-more">
+    <summary>${icon("chevron-right")}<span>${label(`${n}개 더 보기`, `Show ${n} more`)}</span>
+      <span>${label("접기", "Show less")}</span></summary>
+    ${items.slice(count).join("")}
+  </details>`;
+}
+
 function categoryChart(entries) {
   const scale = entries.reduce((max, c) => Math.max(max, c.uses), 1);
-  return `<section class="panel block">
+  const rows = entries.map(({ category, uses }) => {
+    const name =
+      category === "Uncategorized" ? t("uncategorized") : esc(category);
+    return `<div class="bar-row">
+      <span>${name}</span><strong>${number(uses)}</strong>
+      <svg width="100%" height="4" aria-hidden="true">
+        <rect width="100%" height="4" rx="2" fill="var(--line)"/>
+        <rect width="${(uses / scale) * 100}%" height="4" rx="2" fill="currentColor"/>
+      </svg></div>`;
+  });
+  return `<section class="panel block usage-categories">
     <div class="section-head"><h2>${t("byCategory")}</h2><small class="meta">${t("allTime")}</small></div>
-    <div class="category-chart">${
-      entries
-        .map(({ category, uses }) => {
-          const label =
-            category === "Uncategorized" ? t("uncategorized") : esc(category);
-          return `<div class="bar-row"><span>${label}</span><progress max="${scale}" value="${uses}" aria-label="${label}"></progress><strong>${number(uses)}</strong></div>`;
-        })
-        .join("") || empty(t("noUses"))
-    }</div>
-    <p class="meta status-line">${t("overlap")}</p>
+    ${expandable(rows, 5) || empty(t("noUses"))}
+    <p class="meta">${t("overlap")}</p>
   </section>`;
+}
+
+// Choose whole-number ticks, even when just one or two uses are logged.
+function scaleFor(high) {
+  const base = 10 ** Math.max(0, Math.floor(Math.log10(high / 4)));
+  const step = [1, 2, 3, 4, 5, 10].find((n) => n * base * 4 >= high) * base;
+  return Array.from({ length: Math.ceil(high / step) + 1 }, (_, i) => i * step);
+}
+
+function trend(days, high) {
+  const ticks = scaleFor(high);
+  const y = (value) => 100 - (value / ticks.at(-1)) * 100;
+  // All day positions are centered in the fourteen equally sized hit areas.
+  const points = days.map(({ uses }, i) => `${i + 0.5} ${y(uses)}`).join(" L");
+  const dates = days
+    .map(
+      ({ label, uses }, i) => `
+    <label class="day">
+      <input type="radio" name="usage-day" aria-label="${label} · ${number(uses)}" ${i === 13 ? "checked" : ""}>
+      <svg width="100%" height="100%" aria-hidden="true">
+        <line x1="50%" x2="50%" y2="100%"/>
+        <circle cx="50%" cy="${y(uses)}%" r="3"/>
+      </svg>
+      <span data-date="${label}">${number(uses)}</span>
+    </label>`,
+    )
+    .join("");
+  return `<div class="trend" role="group" aria-label="${t("daily")}">
+    <div class="trend-axis" aria-hidden="true">${ticks.map((n) => `<span>${number(n)}</span>`).join("")}</div>
+    <div class="trend-plot">
+      <svg class="trend-line" viewBox="0 0 14 100" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="usage-light" x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0" stop-color="currentColor" stop-opacity=".22"/>
+            <stop offset="1" stop-color="currentColor" stop-opacity=".01"/>
+          </linearGradient>
+        </defs>
+        ${ticks.map((n) => `<path d="M0 ${y(n)}H14" stroke="var(--line)" vector-effect="non-scaling-stroke"/>`).join("")}
+        <path d="M${points}V100H.5Z" fill="url(#usage-light)"/>
+        <path d="M${points}" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+      </svg>
+      ${dates}
+    </div>
+    <div class="trend-dates" aria-hidden="true">${[0, 3, 7, 10, 13].map((i) => `<span>${days[i].label}</span>`).join("")}</div>
+  </div>`;
 }
 
 function dailyChart(entries) {
@@ -27,107 +129,101 @@ function dailyChart(entries) {
     timeZone: "UTC",
   });
   const days = Array.from({ length: 14 }, (_, i) => {
-    const d = new Date(today);
-    d.setUTCDate(today.getUTCDate() - 13 + i);
-    const key = d.toISOString().slice(0, 10);
-    return { label: stamp.format(d), uses: counts.get(key) ?? 0 };
+    const day = new Date(today);
+    day.setUTCDate(today.getUTCDate() - 13 + i);
+    const key = day.toISOString().slice(0, 10);
+    return { label: stamp.format(day), uses: counts.get(key) ?? 0 };
   });
-  const high = Math.max(...days.map((d) => d.uses));
-  const bars = high
-    ? days
-        .map(({ label, uses }) => {
-          const height = (uses * 100) / high;
-          return `<div class="day" role="img" aria-label="${label} · ${number(uses)}" title="${label} · ${number(uses)}">
-      <small>${uses ? number(uses) : ""}</small>
-      <svg width="100%" height="100" aria-hidden="true"><rect x="12%" y="${100 - height}%" width="76%" height="${height}%" rx="2" /></svg>
-    </div>`;
-        })
-        .join("")
-    : "";
-  return `<section class="panel block">
+  const high = Math.max(...days.map((day) => day.uses));
+  return `<section class="panel block usage-daily">
     <div class="section-head"><h2>${t("daily")}</h2><small class="meta">${t("recentDays")}</small></div>
-    ${high ? `<div class="days">${bars}</div><div class="axis meta"><span>${days[0].label}</span><span>${days[13].label}</span></div>` : empty(t("noRecent"))}
+    ${high ? trend(days, high) : empty(t("noRecent"))}
   </section>`;
 }
 
 function outcomes(tools) {
   const columns = ["uses", "success", "partial", "failure", "unknown"];
-  return `<section class="panel block spacer">
+  const rows = tools.filter((tool) => tool.uses);
+  const additional = rows.length - 6;
+  return `<section class="panel block usage-outcomes">
     <div class="section-head"><h2>${t("outcomes")}</h2><small class="meta">${t("allTime")}</small></div>
     <div class="table-scroll"><table class="metrics"><thead><tr>
     <th scope="col">${t("tool")}</th>${columns.map((key) => `<th scope="col">${t(key)}</th>`).join("")}</tr></thead>
-    <tbody>${tools
-      .filter((tool) => tool.uses)
+    <tbody id="tool-outcomes">${rows
       .map(
         (tool) => `<tr>
       <th scope="row">${esc(tool.name || tool.tool_id)} ${kindTag(tool.kind)}</th>
-      ${columns.map((key) => `<td>${number(tool[key])}</td>`).join("")}
+      ${columns.map((key) => `<td data-heading="${t(key)}" class="${tool[key] ? "" : "zero"}">${number(tool[key])}</td>`).join("")}
     </tr>`,
       )
       .join("")}</tbody></table></div>
+    ${
+      additional > 0
+        ? `<button type="button" class="usage-expand" aria-controls="tool-outcomes" aria-expanded="false">
+    ${icon("chevron-right")}<span>${label(`${number(additional)}개 더 보기`, `Show ${number(additional)} more`)}</span>
+    <span>${label("접기", "Show less")}</span></button>`
+        : ""
+    }
   </section>`;
 }
 
+document.addEventListener("click", (event) => {
+  const control = event.target.closest(".usage-expand");
+  if (!control) return;
+  const expanded = control.getAttribute("aria-expanded") === "true";
+  control.setAttribute("aria-expanded", String(!expanded));
+  if (expanded) control.scrollIntoView({ block: "nearest" });
+});
+
 function recent(recentUses, tools) {
   const names = new Map(tools.map((tool) => [tool.tool_id, tool.name]));
-  return `<section class="panel block spacer">
+  const rows = recentUses.map((use) => {
+    const status =
+      use.recommended == null
+        ? "noRanking"
+        : use.recommended
+          ? "adopted"
+          : "usedAlternative";
+    const subtitle = [
+      t(status),
+      use.project || use.session_id,
+      date(use.updated),
+    ].join(" · ");
+    const label = [
+      names.get(use.tool_id) || use.tool_id,
+      use.trial && t("trialUses"),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    return `<details class="use-report">
+      <summary class="row">
+        ${icon("chevron-right")}<span class="grow"><span class="title">${esc(label)}</span>
+        <span class="meta ellipsis">${esc(subtitle)}</span></span>
+        <span class="type">${t(use.outcome)}</span>
+      </summary>
+      <div class="use-detail">
+        <p class="meta">${esc(use.tool_id)} · ${t("taskId")} · ${esc(use.task_id)}</p>
+        ${use.notes ? `<p class="detail-text">${esc(use.notes)}</p>` : ""}
+        <button class="text-link" data-action="session" data-id="${esc(use.session_id)}">${t("viewSession")} · ${esc(use.project || use.session_id)}</button>
+      </div>
+    </details>`;
+  });
+  return `<section class="panel block usage-history">
     <div class="section-head"><h2>${t("recentUses")}</h2><a href="#sessions">${t("allSessions")}</a></div>
-    ${recentUses
-      .map((use) => {
-        const status =
-          use.recommended == null
-            ? "noRanking"
-            : use.recommended
-              ? "adopted"
-              : "usedAlternative";
-        const subtitle = [
-          t(status),
-          date(use.updated),
-          use.project || use.session_id,
-        ].join(" · ");
-        const label = [
-          names.get(use.tool_id) || use.tool_id,
-          use.trial && t("trialUses"),
-        ]
-          .filter(Boolean)
-          .join(" · ");
-        return `<details class="use-report">
-          <summary class="row">
-            ${icon("chevron-right")}<span class="grow"><span class="title">${esc(label)}</span>
-            <span class="meta ellipsis">${esc(subtitle)}</span></span>
-            <span class="type">${t(use.outcome)}</span>
-          </summary>
-          <div class="meta">${esc(use.tool_id)} · ${t("taskId")} · ${esc(use.task_id)}</div>
-          ${use.notes ? `<p class="detail-text">${esc(use.notes)}</p>` : ""}
-          <button class="text-link" data-action="session" data-id="${esc(use.session_id)}">${t("viewSession")} · ${esc(use.project || use.session_id)}</button>
-        </details>`;
-      })
-      .join("")}
+    ${expandable(rows, 5)}
   </section>`;
 }
 
 export async function analytics() {
   const data = await api("stats");
-  const rate =
-    data.adoption_rate == null
-      ? "—"
-      : new Intl.NumberFormat(language, {
-          style: "percent",
-          maximumFractionDigits: 1,
-        }).format(data.adoption_rate);
-  const stats = [
-    ["recordedUses", number(data.uses)],
-    ["trialUses", number(data.trials)],
-    ["trackedTasks", number(data.tracked_tasks)],
-    ["adoption", rate],
-  ];
-  return (
-    head(t("analytics"), t("analyticsIntro")) +
-    `<section class="stats panel usage-stats">${stats.map(([key, value]) => `<div class="stat"><div>${t(key)}</div><strong>${value}</strong></div>`).join("")}</section>
-    <p class="meta">${t("countRule")} ${t("recommendedTotal", number(data.recommended_tasks))}</p>
-    <p class="meta">${t("adoptionNote")} · ${data.tracked_tasks ? number(data.adopted_tasks) + " / " + number(data.tracked_tasks) : t("noTracked")}</p>` +
-    (data.uses
-      ? `<div class="split spacer usage-charts">${categoryChart(data.categories)}${dailyChart(data.daily)}</div>${outcomes(data.tools)}${recent(data.recent, data.tools)}`
-      : `<section class="panel block spacer"><h2>${t("noUses")}</h2><p class="sub">${t("howToTrack")}</p><pre>roadstart use --help</pre></section>`)
-  );
+  return `${head(t("analytics"), t("analyticsIntro"))}
+    <div class="usage-page">
+      ${overview(data)}
+      ${
+        data.uses
+          ? `<div class="usage-grid">${dailyChart(data.daily)}${categoryChart(data.categories)}
+          ${outcomes(data.tools)}${recent(data.recent, data.tools)}</div>`
+          : `<section class="panel block"><h2>${t("noUses")}</h2><p class="sub">${t("howToTrack")}</p><pre>roadstart use --help</pre></section>`
+      }
+    </div>`;
 }
