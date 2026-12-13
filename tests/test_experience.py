@@ -4,6 +4,7 @@ import pytest
 
 from roadstart import catalog, codex, experience, history
 from roadstart.db import Database, encode, now
+from roadstart.router import ProviderError
 
 
 @pytest.fixture()
@@ -191,3 +192,94 @@ def test_invalid_usage_rejected_before_creating_history(database):
         with pytest.raises(ValueError):
             record(database, task, tool, outcome=result)
     assert not history.sessions(database)
+
+
+class Reviewer:
+    key = "test"
+
+    def __init__(self, reply=None):
+        self.inputs = []
+        self.reply = (
+            {"summary": "Check files only after indexing."} if reply is None else reply
+        )
+
+    def chat(self, prompt, data, operation):
+        assert operation == "consolidate" and "suspected bugs" in prompt
+        self.inputs.append(data)
+        return self.reply
+
+
+def test_consolidation_keeps_raw_sources_and_excludes_users_and_self(database):
+    agent_id = evaluate(database, bug_note="May vary with package version")
+    user_id = evaluate(
+        database,
+        author="user",
+        feedback="private",
+        original_feedback="내 의견",
+        scope="preference",
+    )
+    record(database, "task-1", "gold", notes="usage note only")
+    with database.connect() as db:
+        catalog.put(db, codex.item("cli", "roadstart", "roadstart", "self", {}), now())
+        db.execute("""
+            INSERT INTO evaluations(session_id,tool_id,context,author,scope,feedback,updated)
+            VALUES('thread','cli:roadstart','legacy','agent','task','old self review','2026-01-01')
+        """)
+    before = history.experiences(database)
+    reviewer = Reviewer()
+    result = experience.consolidate(database, reviewer)
+    assert len(reviewer.inputs) == 1
+    summary = result["summaries"][0]
+    assert summary["source_ids"] == [agent_id]
+    payload = encode(reviewer.inputs)
+    assert "May vary with package version" in payload
+    assert all(
+        s not in payload
+        for s in ("private", "내 의견", "old self review", "usage note only", "thread")
+    )
+    assert history.experiences(database) == before
+    history.change_experience(database, user_id, feedback="New preference")
+    with database.connect() as db:
+        assert experience.evidence(db)["cli:gold"]["summary"] == summary["summary"]
+    assert experience.consolidate(database, reviewer, "cli:gold") == {
+        "summaries": [],
+        "skipped": 1,
+    }
+    assert len(reviewer.inputs) == 1
+    history.change_experience(database, agent_id, feedback="Observation changed")
+    assert not database.rows("SELECT * FROM experience_summaries")
+    experience.consolidate(database, reviewer, "cli:gold")
+    evaluate(database, task_id="task-2")
+    assert not database.rows("SELECT * FROM experience_summaries")
+    experience.consolidate(database, reviewer, "cli:gold")
+    history.change_experience(database, agent_id)
+    assert not database.rows("SELECT * FROM experience_summaries")
+
+
+def test_consolidation_rejects_invalid_and_stale_model_results(database):
+    agent_id = evaluate(database)
+    with pytest.raises(ProviderError):
+        experience.consolidate(database, Reviewer({"summary": ""}))
+    assert not database.rows("SELECT * FROM experience_summaries")
+
+    class ConcurrentReviewer(Reviewer):
+        def chat(self, prompt, data, operation):
+            history.change_experience(
+                database, agent_id, feedback="Updated while reviewing"
+            )
+            return super().chat(prompt, data, operation)
+
+    result = experience.consolidate(database, ConcurrentReviewer())
+    assert result == {"summaries": [], "skipped": 1}
+    assert not database.rows("SELECT * FROM experience_summaries")
+
+
+def test_review_large_histories_in_ordered_batches(database):
+    for i in range(10):
+        evaluate(database, task_id=f"task-{i}", feedback=str(i) * 3900)
+    reviewer = Reviewer()
+    result = experience.consolidate(database, reviewer, "cli:gold")
+    assert len(reviewer.inputs) > 1
+    assert reviewer.inputs[1]["prior_summary"] == reviewer.reply["summary"]
+    assert sum(len(p["observations"]) for p in reviewer.inputs) == 10
+    assert result["summaries"][0]["evaluation_count"] == 10
