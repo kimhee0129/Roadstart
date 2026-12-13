@@ -12,6 +12,35 @@ def call(cl, *args):
     return cl.request(method, "/api/" + path, json=body).raise_for_status().json()
 
 
+def test_consolidate_updates_recommendation_evidence(tmp_path):
+    class Review(StubRouter):
+        def chat(self, instruction, data, operation):
+            if operation == "consolidate":
+                return {"summary": "Use for inspection."}
+            return super().chat(instruction, data, operation)
+
+    db = Database(tmp_path / "notes.db")
+    cl = client(db, Review)
+    seed(db, "probe")
+    args = ["--session", "chat", "--task", "scan"]
+    call(
+        cl,
+        "evaluate",
+        "mcp:probe",
+        "Helpful for this task",
+        "--context",
+        "files",
+        *args,
+    )
+    assert not call(cl, "recommend", "inspection.", *args)["ranking"]
+    assert call(cl, "consolidate", "mcp:probe")["summaries"][0]["source_ids"] == [1]
+    assert call(cl, "consolidate")["skipped"] == 1
+    assert call(cl, "catalog")[0]["summary"] == "Use for inspection."
+    assert call(cl, "recommend", "inspection.", *args)["ranking"]
+    call(cl, "forget", "1")
+    assert not call(cl, "recommend", "inspection.", *args)["ranking"]
+
+
 def test_usage_is_independent_of_ranking_and_feedback(tmp_path):
     db = Database(tmp_path / "use.db")
     cl = client(db)

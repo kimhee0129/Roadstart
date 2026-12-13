@@ -106,19 +106,25 @@ class Discovery(Input):
     kind: Kind | None = None
 
 
+class Target(Input):
+    tool_id: Short | None = None
+
+
 def annotations(db):
     usage = experience.evidence(db)
     data = management.metadata(db)
     for ident, info in data.items():
-        history = usage.get(ident, {})
+        observed = usage.get(ident, {})
         info.update(
             version=info["installed_version"],
-            uses=history.get("uses", 0),
-            evaluation_count=history.get("evaluation_count", 0),
-            last_used=history.get("last_used"),
-            summary=history.get("summary", ""),
+            uses=observed.get("uses", 0),
+            evaluation_count=observed.get("evaluation_count", 0),
+            last_used=observed.get("last_used"),
+            summary=observed.get("summary", ""),
         )
-        info["is_new"] = not (info["uses"] or info["evaluation_count"])
+        info["is_new"] = history.can_evaluate(ident) and not (
+            info["uses"] or info["evaluation_count"]
+        )
     return data
 
 
@@ -281,6 +287,12 @@ def create_app(database=None, router_factory=Router):
     @app.get("/api/stats")
     def usage_stats():
         return experience.stats(database)
+
+    @app.post("/api/consolidate")
+    def consolidate(payload: Target):
+        return experience.consolidate(
+            database, router_factory(database), payload.tool_id
+        )
 
     @app.get("/api/sessions/{sid}")
     def session(sid: str):

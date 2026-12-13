@@ -32,6 +32,10 @@ def parser():
     )
     discover.add_argument("query")
     discover.add_argument("--kind", choices=KINDS)
+    consolidate = commands.add_parser(
+        "consolidate", help="Ask Hydrogen to review pending tool observations"
+    )
+    consolidate.add_argument("tool_id", nargs="?")
     for name in ("serve", "status", "sessions", "evaluations", "stats"):
         commands.add_parser(name)
     catalog = commands.add_parser(
@@ -117,7 +121,7 @@ def endpoint(args):
     }
     if cmd in reads:
         return "GET", reads[cmd], None
-    if cmd in {"categorize", "discover"}:
+    if cmd in {"categorize", "discover", "consolidate"}:
         return "POST", cmd, {k: v for k, v in vars(args).items() if k != "command"}
     if cmd == "sync":
         return "POST", "catalog/sync", {"cwd": args.cwd}
