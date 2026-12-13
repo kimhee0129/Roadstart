@@ -40,6 +40,24 @@ def initialize(db):
             source TEXT, checked TEXT NOT NULL
         )"""
     )
+    # Once sync observes a version change, a prior manual override must never
+    # become active again, even if a subsequent rollback restores the old value.
+    db.execute(
+        """CREATE TRIGGER IF NOT EXISTS retire_installed_override
+        AFTER UPDATE OF native ON tools
+        WHEN json_extract(new.native,'$.version') IS NOT json_extract(old.native,'$.version')
+        BEGIN
+            UPDATE tool_versions SET installed_version=NULL,native_version=NULL
+            WHERE tool_id=new.id;
+        END"""
+    )
+    db.execute(
+        """CREATE TRIGGER IF NOT EXISTS reset_cli_installation
+        AFTER UPDATE OF native ON tools
+        WHEN new.kind='cli' AND json_extract(new.native,'$.executable') COLLATE NOCASE
+             IS NOT json_extract(old.native,'$.executable')
+        BEGIN DELETE FROM tool_versions WHERE tool_id=new.id; END"""
+    )
     # Keep history after removal, without applying stale metadata to a reinstallation.
     db.execute(
         """CREATE TABLE IF NOT EXISTS upgrade_history (
@@ -96,7 +114,8 @@ def metadata(db):
             "install_source": (
                 tool["source"] or tool["marketplace"] or tool["scope"] or tool["origin"]
             ),
-            "version_checked_at": tool["checked"],
+            # Only an explicit upstream check establishes the latest version.
+            "version_checked_at": tool["checked"] if tool["latest_version"] else None,
             "managed_by": owner,
         }
     for item in result.values():
@@ -351,16 +370,16 @@ def record_upgrade(
                 if status == "verified"
                 else previous or tool["installed_version"]
             )
-            if status == "verified" and not latest and target == tool["latest_version"]:
-                latest = target
             db.execute(
                 """INSERT INTO tool_versions
                 (tool_id,native_version,installed_version,latest_version,source,checked)
                 VALUES (?,?,?,?,?,?) ON CONFLICT(tool_id) DO UPDATE SET
                 native_version=excluded.native_version,
                 installed_version=excluded.installed_version,
-                latest_version=excluded.latest_version,
-                source=coalesce(excluded.source,tool_versions.source),checked=excluded.checked""",
+                latest_version=coalesce(excluded.latest_version,tool_versions.latest_version),
+                source=coalesce(excluded.source,tool_versions.source),
+                checked=CASE WHEN excluded.latest_version IS NULL THEN tool_versions.checked
+                             ELSE excluded.checked END""",
                 (
                     tool_id,
                     _version(row["current_version"]),

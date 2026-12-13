@@ -199,7 +199,7 @@ def test_only_verified_updates_override_native_version(database):
     with pytest.raises(ValueError):
         record("verified", to_version="Unknown", notes="Could not determine version")
     assert not management.upgrades(database)
-    record("checked", latest_version="3", source="Local package manager")
+    check = record("checked", latest_version="3", source="Local package manager")
     record("failed", to_version="3", notes="Test failed")
     record("skipped", to_version="3")
     assert snapshot()["installed_version"] == "2"
@@ -210,7 +210,7 @@ def test_only_verified_updates_override_native_version(database):
     assert snapshot()["installed_version"] == "3"
     assert snapshot()["latest_version"] == "3"
     assert snapshot()["install_source"] == "Local package manager"
-    assert snapshot()["version_checked_at"] == event["created"]
+    assert snapshot()["version_checked_at"] == check["created"]
     with database.connect() as db:
         catalog.put(
             db, codex.item("mcp", "art", "Art", "Draw", {"version": "4"}), now()
@@ -225,3 +225,77 @@ def test_only_verified_updates_override_native_version(database):
     assert [e["status"] for e in events] == ["verified", "skipped", "failed", "checked"]
     assert events[0] == event
     assert management.upgrades(database, "skill:sprite") == []
+
+
+def test_rollback_does_not_resurrect_stale_install_report(database):
+    management.record_upgrade(
+        database,
+        tool_id="mcp:art",
+        status="verified",
+        to_version="3",
+        notes="Passed smoke test",
+    )
+    with database.connect() as db:
+        assert management.metadata(db)["mcp:art"]["installed_version"] == "3"
+        for version in ("3", "2"):
+            catalog.put(
+                db, codex.item("mcp", "art", "Art", "Draw", {"version": version}), now()
+            )
+            assert management.metadata(db)["mcp:art"]["installed_version"] == version
+
+
+def test_different_cli_binary_keeps_history_but_resets_installation(database):
+    def register(executable):
+        tool = codex.item("cli", "editor", "Editor", "Edit", {"executable": executable})
+        with database.connect() as db:
+            catalog.put(db, {**tool, "source": "manual"}, now())
+            return management.metadata(db)["cli:editor"]
+
+    register("C:/tools/editor.exe")
+    check = management.record_upgrade(
+        database,
+        tool_id="cli:editor",
+        status="checked",
+        from_version="1",
+        latest_version="2",
+        source="Windows package manager",
+    )
+    assert register("C:/TOOLS/editor.exe")["installed_version"] == "1"
+    changed = register("D:/portable/editor.exe")
+    assert changed["installed_version"] is None
+    assert changed["latest_version"] is None
+    assert changed["version_checked_at"] is None
+    assert changed["install_source"] == "manual"
+    assert management.upgrades(database, "cli:editor") == [check]
+
+
+def test_only_explicit_latest_check_updates_upstream_timestamp(database, monkeypatch):
+    timestamps = iter(
+        ["local", "first check", "local recheck", "compatible", "upgrade", "new check"]
+    )
+    monkeypatch.setattr(management, "now", lambda: next(timestamps))
+
+    def report(status, **kwargs):
+        management.record_upgrade(database, tool_id="mcp:art", status=status, **kwargs)
+        with database.connect() as db:
+            info = management.metadata(db)["mcp:art"]
+        return (
+            info["installed_version"],
+            info["latest_version"],
+            info["version_checked_at"],
+        )
+
+    assert report("checked", from_version="2") == ("2", None, None)
+    assert report("checked", latest_version="4") == ("2", "4", "first check")
+    assert report("checked", from_version="2") == ("2", "4", "first check")
+    assert report("verified", to_version="3", notes="Compatible") == (
+        "3",
+        "4",
+        "first check",
+    )
+    assert report("verified", to_version="4", notes="Verified") == (
+        "4",
+        "4",
+        "first check",
+    )
+    assert report("checked", latest_version="5") == ("4", "5", "new check")
