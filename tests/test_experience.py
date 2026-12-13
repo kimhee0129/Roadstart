@@ -1,8 +1,9 @@
 import sqlite3
 
 import pytest
+from stub_router import StubRouter
 
-from roadstart import catalog, codex, experience, history
+from roadstart import advisor, catalog, codex, experience, history
 from roadstart.db import Database, encode, now
 from roadstart.router import ProviderError
 
@@ -107,6 +108,64 @@ def test_legacy_callers_reuse_current_recommendation_or_one_unlinked_task(databa
     linked = evaluate(database, task_id="")
     assert linked != original
     assert linked == evaluate(database, task_id="linked", context="Changed again")
+
+
+def test_user_feedback_scoped_to_task_and_legacy_session(database):
+    # Simulate an early task-aware DB with context-only user uniqueness.
+    with database.connect() as db:
+        db.execute("DROP INDEX evaluations_user_task")
+        db.execute("DROP INDEX evaluations_user_preference")
+        db.execute("""
+            CREATE UNIQUE INDEX evaluations_user_context
+            ON evaluations(session_id,tool_id,context,scope) WHERE author='user'
+        """)
+    legacy = evaluate(database, author="user", task_id=None, feedback="unbound")
+    database = Database(database.path)
+    router = StubRouter(database)
+
+    def matches(task, word, chat="thread"):
+        result = advisor.recommend(database, router, word, chat, "Test", task_id=task)
+        return bool(result["ranking"])
+
+    assert matches("first", "unbound")
+    first = evaluate(
+        database,
+        author="user",
+        task_id=None,
+        feedback="initial",
+        original_feedback="첫 지시",
+    )
+    assert first != legacy
+    assert first == evaluate(
+        database, author="user", task_id="first", feedback="initial"
+    )
+    second = evaluate(
+        database,
+        author="user",
+        task_id="second",
+        feedback="revised",
+        original_feedback="다음 지시",
+    )
+    assert first != second
+    assert matches("first", "initial") and not matches("first", "revised")
+    assert matches("second", "revised") and not matches("second", "initial")
+    assert matches("second", "unbound") and not matches("second", "unbound", "other")
+    assert {n["id"]: n["original_feedback"] for n in history.experiences(database)} == {
+        legacy: "",
+        first: "첫 지시",
+        second: "다음 지시",
+    }
+    pref = evaluate(
+        database, author="user", task_id="first", scope="preference", feedback="always"
+    )
+    assert pref == evaluate(
+        database,
+        author="user",
+        task_id="second",
+        scope="preference",
+        feedback="lasting",
+    )
+    assert matches("third", "lasting", "other")
 
 
 def record(database, task, tool, **kwargs):

@@ -52,15 +52,18 @@ def evaluate(
         db.execute("BEGIN IMMEDIATE")
         if not db.execute("SELECT 1 FROM tools WHERE id=?", (tool_id,)).fetchone():
             raise ValueError("카탈로그에 등록된 도구를 선택해 주세요.")
-        if author == "agent" and not task_id:
-            # Compatibility with v0.1 callers. Never infer a new task from edited
-            # context wording, which would inflate the tool's evidence count.
+        if scope == "task" and not task_id:
+            # Bind both authors to the current task when possible. User notes
+            # predating a recommendation retain their legacy session scope.
             latest = db.execute(
                 """SELECT task_id FROM recommendations WHERE session_id=? AND task_id<>''
                    ORDER BY updated DESC,rowid DESC LIMIT 1""",
                 (session_id,),
             ).fetchone()
-            task_id = latest[0] if latest else "unlinked"
+            if latest:
+                task_id = latest[0]
+            elif author == "agent":
+                task_id = "unlinked"
         touch_session(db, session_id, project, stamp)
         row = db.execute(
             """

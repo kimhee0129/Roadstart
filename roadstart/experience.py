@@ -37,10 +37,19 @@ def initialize(db):
             ON evaluations(session_id,tool_id,task_id)
             WHERE author='agent' AND task_id<>''
         """)
-        db.execute("""
-            CREATE UNIQUE INDEX evaluations_user_context
-            ON evaluations(session_id,tool_id,context,scope) WHERE author='user'
-        """)
+    # Earlier task-aware databases only keyed user feedback by its wording.
+    # Keep the unbound legacy rows in their own task_id='' namespace.
+    db.execute("DROP INDEX IF EXISTS evaluations_user_context")
+    db.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS evaluations_user_task
+        ON evaluations(session_id,tool_id,task_id,context)
+        WHERE author='user' AND scope='task'
+    """)
+    db.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS evaluations_user_preference
+        ON evaluations(session_id,tool_id,context)
+        WHERE author='user' AND scope='preference'
+    """)
     db.execute("""
         CREATE TABLE IF NOT EXISTS tool_uses (
             session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
