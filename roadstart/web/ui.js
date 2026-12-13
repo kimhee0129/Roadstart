@@ -96,23 +96,24 @@ export function problem(err) {
     el.className = "form-error message error";
   } else notice(err.message, true);
 }
+export function relativeDate(value) {
+  const elapsed = (Date.now() - Date.parse(value)) / 60000;
+  return elapsed >= 0 && elapsed < 1
+    ? t("justNow")
+    : elapsed >= 1 && elapsed < 1440
+      ? new Intl.RelativeTimeFormat(language, { numeric: "auto" }).format(
+          -Math.floor(elapsed < 60 ? elapsed : elapsed / 60),
+          elapsed < 60 ? "minute" : "hour",
+        )
+      : date(value);
+}
 export function sessionRow(s) {
   const query = s.latest_query || s.project || s.id;
-  const elapsed = (Date.now() - Date.parse(s.updated)) / 60000;
-  const timestamp =
-    elapsed >= 0 && elapsed < 1
-      ? t("justNow")
-      : elapsed >= 1 && elapsed < 1440
-        ? new Intl.RelativeTimeFormat(language, { numeric: "auto" }).format(
-            -Math.floor(elapsed < 60 ? elapsed : elapsed / 60),
-            elapsed < 60 ? "minute" : "hour",
-          )
-        : date(s.updated);
   return `<button class="row session-row" data-action="session" data-id="${esc(s.id)}" title="${esc(query)}">
   <span class="tool-icon">${icon("messages-square")}</span>
   <span class="grow"><span class="title">${esc(query)}</span>
   <span class="meta ellipsis">${esc(s.project || "Codex")} · ${t("recommendCount")} ${number(s.queries)} · ${t("evalCount")} ${number(s.evaluations)}</span></span>
-  <time title="${date(s.updated)}" datetime="${esc(s.updated)}">${timestamp}</time>
+  <time title="${date(s.updated)}" datetime="${esc(s.updated)}">${relativeDate(s.updated)}</time>
  </button>`;
 }
 export const kindTag = (kind) =>

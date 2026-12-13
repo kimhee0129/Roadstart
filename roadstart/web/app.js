@@ -1,4 +1,5 @@
 import { dashboard } from "./workspace.js";
+import { taskList, taskFilter } from "./tasks.js";
 import { drawHorizon } from "./horizon.js";
 import { decision, selectRanking } from "./decision.js";
 import { language, setLanguage, t, number } from "./i18n.js";
@@ -19,7 +20,6 @@ import {
   names,
   notice,
   problem,
-  sessionRow,
 } from "./ui.js";
 
 const pages = {
@@ -272,10 +272,11 @@ async function catalogPage() {
   );
 }
 const historyFilters = {
-  sessions: { term: "" },
+  sessions: { term: "", filter: "taskList" },
   evaluations: { term: "", author: "" },
 };
 let sessions = [],
+  tasks = [],
   summaries = [];
 function historyBar(screen) {
   const { term, author } = historyFilters[screen];
@@ -289,7 +290,7 @@ function historyBar(screen) {
      <option value="">${t("allAuthors")}</option>
      <option value="user" ${author === "user" ? "selected" : ""}>${t("user")}</option>
      <option value="agent" ${author === "agent" ? "selected" : ""}>Codex</option></select>`
-       : ""
+       : taskFilter(historyFilters.sessions.filter)
    }
  </div>`;
 }
@@ -305,14 +306,12 @@ function matches(term, ...values) {
     .every((word) => text.includes(word));
 }
 function sessionList() {
-  const rows = sessions.filter((s) =>
-    matches(historyFilters.sessions.term, s.id, s.project, s.latest_query),
-  );
-  if (!rows.length && sessions.length) return noResults();
-  return `<section class="panel tablepanel">${rows.map(sessionRow).join("") || empty(t("noSessions"))}</section>`;
+  return taskList(tasks, sessions, historyFilters.sessions, matches, noResults);
 }
 async function sessionsPage() {
-  sessions = await api("sessions");
+  [sessions, tasks] = await Promise.all([api("sessions"), api("tasks")]);
+  if (!tasks.length && sessions.length)
+    historyFilters.sessions.filter = "bySession";
   return (
     head(t("sessions"), t("sessionsIntro")) +
     historyBar("sessions") +
@@ -468,14 +467,38 @@ async function render() {
     if (seq === ticket) content.setAttribute("aria-busy", "false");
   }
 }
-async function showSession(id) {
+async function showSession(id, target) {
   const s = await api("sessions/" + key(id));
+  const records = [...s.recommendations, ...(s.unranked_tasks || [])];
+  const selected =
+    target &&
+    records.find((r) =>
+      target.task ? r.task_id === target.task : r.query === target.query,
+    );
+  if (selected)
+    records.unshift(...records.splice(records.indexOf(selected), 1));
+  const related = new Set(records.map((r) => r.task_id).filter(Boolean));
+  const other = s.evaluations.filter((n) => !related.has(n.task_id));
+  function taskDetail(r, i) {
+    const linked = r.task_id
+      ? s.evaluations.filter((n) => n.task_id === r.task_id)
+      : [];
+    const old = r.query && !r.trace;
+    const heading = r.query || r.task_id;
+    return `<details class="session-decision" ${i === 0 ? "open" : ""}>
+      <summary>${esc(heading)}${r.mode === "local" ? " · " + t("localSearch") : ""}</summary>
+      ${r.updated ? `<div class="meta">${date(r.updated)}${old ? " · " + t("noTrace") : ""}</div>` : ""}
+      ${decision(r)}
+      ${linked.length ? `<h3 class="spacer">${t("evaluations")}</h3>${linked.map((n) => noteCard(n, false)).join("")}` : ""}
+    </details>`;
+  }
   modal(
     s.project || t("sessions"),
     `<p class="meta">${esc(s.id)} · ${date(s.updated)}</p><h3 class="spacer">${t("byTask")}</h3>
-    ${s.recommendations.map((r) => `<details class="session-decision" open><summary>${esc(r.query)} · ${r.mode === "local" ? t("localSearch") : "OpenRouter"}</summary>${decision(r)}</details>`).join("") || empty(t("noQueries"))}
-    <h3 class="spacer">${t("evaluations")}</h3>${s.evaluations.map((n) => noteCard(n, false)).join("") || empty(t("noEvals"))}`,
+    ${records.map(taskDetail).join("") || empty(t("noQueries"))}
+    ${other.length ? `<h3 class="spacer">${t("sessionScope")}</h3>${other.map((n) => noteCard(n, false)).join("")}` : ""}`,
   );
+  document.querySelector("#close-dialog").focus({ preventScroll: true });
 }
 function confirmAction(title, description, action, id) {
   modal(
@@ -483,12 +506,14 @@ function confirmAction(title, description, action, id) {
     `<p class="detail-text">${esc(description)}</p><div class="actions spacer"><button data-action="cancel">${t("cancel")}</button><button class="danger" data-action="${action}" data-id="${esc(id)}">${t("delete")}</button></div><div class="form-error" role="alert"></div>`,
   );
 }
-async function perform(action, id) {
+async function perform(action, id, data) {
   if (action === "reset-history") {
     const input = document.querySelector("#history-search");
     input.value = "";
     const author = document.querySelector("#author");
     if (author) author.value = "";
+    const filter = document.querySelector("#task-filter");
+    if (filter) filter.value = tasks.length ? "taskList" : "bySession";
     refreshHistory();
     input.focus();
     return;
@@ -569,6 +594,7 @@ async function perform(action, id) {
   }
   if (action === "tool") return showTool(id);
   if (action === "session") return showSession(id);
+  if (action === "task") return showSession(id, data);
   if (action === "add")
     return modal(
       t("addCli"),
@@ -636,13 +662,15 @@ async function perform(action, id) {
 }
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-action]");
-  if (b && !b.disabled) perform(b.dataset.action, b.dataset.id).catch(problem);
+  if (b && !b.disabled)
+    perform(b.dataset.action, b.dataset.id, b.dataset).catch(problem);
 });
 function refreshHistory() {
   const author = document.querySelector("#author");
   const filters = author ? historyFilters.evaluations : historyFilters.sessions;
   filters.term = document.querySelector("#history-search").value;
   if (author) filters.author = author.value;
+  else filters.filter = document.querySelector("#task-filter").value;
   document.querySelector("#history-list").innerHTML = author
     ? noteList()
     : sessionList();
@@ -657,7 +685,7 @@ document.addEventListener("input", (e) => {
   }
 });
 document.addEventListener("change", (e) => {
-  if (e.target.id === "author") refreshHistory();
+  if (["author", "task-filter"].includes(e.target.id)) refreshHistory();
   if (e.target.matches(".rank-method")) selectRanking(e.target);
   if (e.target.id === "category" || e.target.id === "activity") {
     if (e.target.id === "category") category = e.target.value;
