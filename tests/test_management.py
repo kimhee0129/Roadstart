@@ -1,6 +1,7 @@
 """Catalog enrichment uses a local database and deterministic model responses."""
 
 import json
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -108,3 +109,29 @@ def test_catalog_change_during_request(database):
     result = management.categorize(database, ModelWithRefresh())
     assert result["categorized"] == 1
     assert not database.rows("SELECT * FROM tool_categories WHERE tool_id='mcp:art'")
+
+
+def test_codex_discovery_routes_and_encodes_untrusted_terms():
+    plan = management.discover("  image  processing&sort=test  ")
+    assert plan["delegate"] == "codex"
+    sources = {entry["kind"]: entry for entry in plan["sources"]}
+    assert set(sources) == {"cli", "mcp", "skill", "plugin"}
+    parsed = urlsplit(sources["cli"]["url"])
+    assert parsed.hostname == "github.com"
+    assert parse_qs(parsed.query) == {
+        "q": ["image processing&sort=test cli archived:false"],
+        "type": ["repositories"],
+    }
+    assert sources["skill"]["url"] == "https://skills.sh/"
+    assert sources["plugin"]["name"] == "Codex Plugin Marketplace"
+    for term in ("ab", "two words"):
+        assert management.discover(term, "mcp")["sources"][0]["url"] == (
+            "https://registry.modelcontextprotocol.io/"
+        )
+    mcp = management.discover("figma", "mcp")["sources"]
+    assert len(mcp) == 1
+    assert parse_qs(urlsplit(mcp[0]["url"]).query)["search"] == ["figma"]
+    with pytest.raises(ValueError):
+        management.discover("   ")
+    with pytest.raises(ValueError):
+        management.discover("hello", "other")
