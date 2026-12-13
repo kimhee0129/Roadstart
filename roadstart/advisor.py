@@ -144,15 +144,18 @@ def semantic(database, router, rows, notes, query):
     with INDEX_LOCK:
         vectors = tool_vectors(database, router, rows, notes)
     target = router.embed([query])[0]
-    target_norm = math.sqrt(sum(x * x for x in target))
+    target_norm = math.hypot(*target)
+    if not target_norm or not math.isfinite(target_norm):
+        raise ProviderError("Invalid query embedding.")
 
     def similarity(pair):
         v = pair[1]
-        if len(v) != len(target):
-            return -1
-        return sum(x * y for x, y in zip(v, target)) / (
-            target_norm * math.sqrt(sum(x * x for x in v)) or 1
-        )
+        length = math.hypot(*v)
+        if len(v) != len(target) or not length or not math.isfinite(length):
+            raise ProviderError(
+                "Invalid document embedding or incompatible dimensions."
+            )
+        return sum(x * y for x, y in zip(v, target)) / (target_norm * length)
 
     return [k for k, _ in sorted(vectors.items(), key=similarity, reverse=True)[:24]]
 
@@ -207,14 +210,11 @@ def recommend(database, router, query, session_id, project, cwd=""):
     groups = [exact, words, by_note]
     if not router.key:
         raise ProviderError("설정에서 OpenRouter API 키를 연결해 주세요.", status=503)
-    if tools and router.embed_model:
+    if not router.embed_model or not router.chat_model:
+        raise ProviderError("Both embeddings and Hydrogen are required.", status=503)
+    if tools:
         groups.append(semantic(database, router, list(tools.values()), notes, query))
     candidates = merge(groups)
-    # With external embeddings disabled, let Hydrogen inspect the available names
-    # when the query shares no vocabulary with the catalog.
-    names_only = bool(tools and not candidates)
-    if names_only:
-        candidates = list(tools)
     ranking = []
     if candidates:
         payload = [
@@ -222,9 +222,7 @@ def recommend(database, router, query, session_id, project, cwd=""):
                 "id": k,
                 "name": tools[k]["name"],
                 "kind": tools[k]["kind"],
-                "specification": tools[k]["description"][:100]
-                if names_only
-                else tools[k]["search_text"][:1000],
+                "specification": tools[k]["search_text"][:1000],
                 "matched_detail": details.get(k),
                 "experience": relevant_notes(notes[k], query),
             }

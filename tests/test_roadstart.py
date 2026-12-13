@@ -800,13 +800,18 @@ def test_embedding_route_with_single_input_only(database):
     assert payloads == [["green"]]
 
 
-def test_hydrogen_only_without_embeddings_even_when_no_word_matches(database):
+def test_legacy_blank_model_is_migrated_and_embedding_is_mandatory(database):
     seed(database, "probe")
+    database.set_settings({"embed_model": ""})
     calls = []
 
     def respond(req):
         body = json.loads(req.content)
         calls.append((req.url.path, body["model"]))
+        if req.url.path.endswith("embeddings"):
+            return httpx.Response(
+                200, json={"data": [{"index": 0, "embedding": [1.0]}]}
+            )
         return httpx.Response(
             200,
             json={
@@ -824,9 +829,33 @@ def test_hydrogen_only_without_embeddings_even_when_no_word_matches(database):
         database,
         lambda db: Router(db, key="fake", transport=httpx.MockTransport(respond)),
     )
-    cl.patch("/api/settings", json={"embed_model": ""}).raise_for_status()
+    assert cl.get("/api/settings").json()["embed_model"] == config.EMBED_MODEL
+    assert cl.patch("/api/settings", json={"embed_model": " "}).status_code == 400
     assert query(cl, "unrelated-phrase")["ranking"][0]["id"] == "mcp:probe"
-    assert calls == [("/api/v1/chat/completions", config.CHAT_MODEL)]
+    assert calls == [("/api/v1/embeddings", config.EMBED_MODEL)] * 2 + [
+        ("/api/v1/chat/completions", config.CHAT_MODEL)
+    ]
+
+
+@pytest.mark.parametrize("vector", [[], [0, 0], [1, 2, 3]])
+def test_malformed_embedding_never_falls_back_to_other_results(database, vector):
+    seed(database, "probe")
+    requests = []
+
+    def respond(req):
+        assert req.url.path.endswith("/embeddings")
+        requests.append(req)
+        value = [1.0] if len(requests) == 1 else vector
+        return httpx.Response(200, json={"data": [{"index": 0, "embedding": value}]})
+
+    cl = client(
+        database,
+        lambda db: Router(db, key="test", transport=httpx.MockTransport(respond)),
+    )
+    response = cl.post("/api/recommend", json={"session_id": "test", "query": "probe"})
+    assert response.status_code == 502
+    assert len(requests) == 2
+    assert database.rows("SELECT * FROM recommendations") == []
 
 
 def test_parallel_queries_share_cold_index(database):

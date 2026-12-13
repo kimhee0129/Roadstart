@@ -229,7 +229,7 @@ def create_app(database=None, router_factory=Router):
         data = database.settings()
         return {
             "chat_model": config.CHAT_MODEL,
-            "embed_model": data.get("embed_model", config.EMBED_MODEL),
+            "embed_model": config.embedding_model(data),
             "key_set": bool(config.api_key()),
             "key_env": bool(os.getenv("OPENROUTER_API_KEY")),
         }
@@ -241,6 +241,8 @@ def create_app(database=None, router_factory=Router):
     @app.patch("/api/settings")
     def save_settings(payload: Settings):
         values = payload.model_dump(exclude_none=True)
+        if "embed_model" in values and not values["embed_model"]:
+            raise ValueError("추천에 사용할 임베딩 모델을 입력해 주세요.")
         if values.get("chat_model", config.CHAT_MODEL) != config.CHAT_MODEL:
             raise ValueError(
                 "추천과 CLI 요약에는 Gemini Hydrogen만 사용할 수 있습니다."

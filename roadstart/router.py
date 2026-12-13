@@ -13,7 +13,7 @@ from email.utils import parsedate_to_datetime
 import httpx
 
 from .billing import record_usage
-from .config import CHAT_MODEL, EMBED_MODEL, api_key
+from .config import CHAT_MODEL, api_key, embedding_model
 
 
 class ProviderError(RuntimeError):
@@ -51,10 +51,14 @@ class Router:
         self.key = api_key() if key is None else key
         settings = database.settings()
         self.chat_model = CHAT_MODEL
-        self.embed_model = settings.get("embed_model", EMBED_MODEL)
+        self.embed_model = embedding_model(settings)
         self.transport = transport
 
     def request(self, path, payload, operation):
+        if not self.key or not self.key.strip():
+            raise ProviderError(
+                "설정에서 OpenRouter API 키를 연결해 주세요.", status=503
+            )
         try:
             with httpx.Client(
                 base_url="https://openrouter.ai/api/v1/",
@@ -206,6 +210,7 @@ class Router:
             vectors = [[float(x) for x in r["embedding"]] for r in rows]
             if not vectors or any(
                 not v
+                or not any(v)
                 or len(v) != len(vectors[0])
                 or not all(math.isfinite(x) for x in v)
                 for v in vectors

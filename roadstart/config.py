@@ -3,7 +3,12 @@ from pathlib import Path
 
 PORT = 47327
 CHAT_MODEL = "~google/gemini-hydrogen-latest"
-EMBED_MODEL = ""
+EMBED_MODEL = "google/gemini-embedding-2"
+
+
+def embedding_model(settings):
+    # 0.1 stored an empty string to opt out. Upgraded installations must index too.
+    return settings.get("embed_model", "").strip() or EMBED_MODEL
 
 
 def data_dir() -> Path:
