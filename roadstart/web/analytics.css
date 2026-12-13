@@ -99,6 +99,109 @@
   grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
   gap: 18px;
 }
+.usage-page .pick-comparison {
+  margin-bottom: 18px;
+  container-type: inline-size;
+}
+.pick-comparison select {
+  padding-block: 7px;
+  font-size: 12px;
+}
+.pick-comparison [data-rank-method]:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 26%) minmax(0, 1fr);
+  gap: 3%;
+  align-items: center;
+}
+.pick-summary {
+  padding-inline-end: 10%;
+  border-inline-end: 1px solid var(--line);
+}
+.pick-summary div {
+  color: var(--muted);
+  font-size: 18px;
+  margin-block: 6px 10px;
+}
+.pick-summary strong {
+  font-size: 36px;
+  line-height: 1.1;
+  color: var(--text);
+  font-weight: 600;
+  letter-spacing: -0.045em;
+}
+.pick-summary > svg {
+  display: block;
+}
+.pick-summary p {
+  margin-top: 14px;
+  font-size: 12px;
+  word-break: keep-all;
+}
+.pick-key,
+.pick-examples .comparison-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr) 16px;
+  gap: 14px;
+}
+.pick-key {
+  font-size: 12px;
+  padding-bottom: 8px;
+}
+.pick-examples .comparison-row {
+  padding-block: 11px;
+}
+.pick-examples .comparison-row:last-child {
+  padding-bottom: 0;
+}
+.pick-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 15px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+.pick-pair .icon {
+  width: 15px;
+  height: 15px;
+}
+.pick-pair strong {
+  font-weight: 550;
+  color: var(--text);
+}
+@container (max-width: 810px) {
+  .pick-comparison [data-rank-method]:not([hidden]) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 21px;
+  }
+  .pick-summary {
+    border: 0;
+    padding: 0;
+  }
+  .pick-summary div {
+    font-size: 16px;
+  }
+  .pick-summary strong {
+    font-size: 28px;
+  }
+}
+@container (max-width: 560px) {
+  .pick-key,
+  .pick-examples .comparison-row {
+    grid-template-columns: minmax(0, 1fr) 16px;
+    gap: 6px;
+  }
+  .pick-examples .comparison-row > .icon {
+    grid-column: 2;
+    grid-row: 1/3;
+  }
+  .pick-key > span,
+  .pick-pair {
+    grid-column: 1;
+  }
+  .pick-key > span:first-child {
+    display: none;
+  }
+}
 .usage-grid > section {
   min-width: 0;
   margin: 0;

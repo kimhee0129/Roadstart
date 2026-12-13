@@ -289,11 +289,78 @@ def record_use(
     return _usage_row(row)
 
 
+def _ranking_comparisons(db):
+    """Compare saved first picks, independent of adoption at the time of use."""
+    comparisons = {
+        method: {"compared": 0, "changed": 0, "examples": []}
+        for method in ("vector", "fusion", "keyword")
+    }
+    shown_pairs = {method: set() for method in comparisons}
+    # The trace only contains the shortlist. A method's true first choice can
+    # be absent even if several other ranks were saved.
+    for row in db.execute("""
+        SELECT r.session_id, r.task_id, r.query, r.trace, s.project
+        FROM recommendations r JOIN sessions s ON s.id=r.session_id
+        WHERE r.task_id<>'' AND r.trace IS NOT NULL
+        ORDER BY r.updated DESC, r.rowid DESC
+    """):
+        candidates = (json.loads(row["trace"]) or {}).get("candidates", [])
+        first = {
+            method: item
+            for method in (*comparisons, "final")
+            for item in candidates
+            if item.get(method + "_rank") == 1
+        }
+        if "final" not in first:
+            continue
+        final = first["final"]
+        for method, counts in comparisons.items():
+            if method not in first:
+                continue
+            counts["compared"] += 1
+            search = first[method]
+            changed = search["id"] != final["id"]
+            if not changed:
+                continue
+            counts["changed"] += 1
+            # Show the latest task per transition so repeated requests for the
+            # same pair of tools cannot crowd out all the other examples.
+            pair = (search["id"], final["id"])
+            if pair in shown_pairs[method] or len(counts["examples"]) >= 3:
+                continue
+            shown_pairs[method].add(pair)
+            names = [item.get("name") or item["id"] for item in (search, final)]
+            if names[0] == names[1]:
+                names = pair
+            uses = [
+                dict(use)
+                for use in db.execute(
+                    """SELECT u.tool_id, coalesce(t.name, u.tool_id) AS name, u.outcome
+                       FROM tool_uses u LEFT JOIN tools t ON t.id=u.tool_id
+                       WHERE u.session_id=? AND u.task_id=? ORDER BY u.created, u.rowid""",
+                    (row["session_id"], row["task_id"]),
+                )
+            ]
+            counts["examples"].append(
+                {
+                    "session_id": row["session_id"],
+                    "task_id": row["task_id"],
+                    "project": row["project"],
+                    "query": row["query"],
+                    "search": names[0],
+                    "final": names[1],
+                    "uses": uses,
+                }
+            )
+    return comparisons
+
+
 def stats(database):
     """Report observed task/tool pairs, never inferred from notes or model calls."""
     with database.connect() as db:
         db.execute("BEGIN")
         counts = evidence(db)
+        comparisons = _ranking_comparisons(db)
         tools = [
             dict(row)
             for row in db.execute("""
@@ -362,6 +429,7 @@ def stats(database):
         "tracked_tasks": tracked,
         "adopted_tasks": adopted,
         "adoption_rate": adopted / tracked if tracked else None,
+        "comparisons": comparisons,
         "tools": tools,
         "categories": categories,
         "daily": daily,

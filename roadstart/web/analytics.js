@@ -56,6 +56,68 @@ function expandable(items, count) {
   </details>`;
 }
 
+function comparisonRow(task) {
+  const used =
+    task.uses.map((use) => `${use.name} (${t(use.outcome)})`).join(", ") ||
+    t("noUseRecord");
+  return `<button class="row comparison-row" data-action="task" data-id="${esc(task.session_id)}" data-task="${esc(task.task_id)}">
+    <span class="grow">
+      <span class="title" title="${esc(task.query)}">${esc(task.query)}</span>
+      <span class="meta ellipsis">${esc(task.project || "Codex")} · ${t("trackedUse")} · ${esc(used)}</span>
+    </span>
+    <span class="pick-pair"><span class="ellipsis" title="${esc(task.search)}">${esc(task.search)}</span>${icon("arrow-right")}<strong class="ellipsis" title="${esc(task.final)}">${esc(task.final)}</strong></span>
+    ${icon("chevron-right")}
+  </button>`;
+}
+
+function comparisonSummary(method, { changed, compared, examples }, selected) {
+  const total = number(compared);
+  const count = number(changed);
+  return `<div data-rank-method="${method}" ${selected ? "" : "hidden"}>
+    <div class="pick-summary">
+      <span class="meta">${label("1위가 달라진 작업", "Tasks with different top picks")}</span>
+      <div><strong>${count}</strong> / ${total}</div>
+      <svg width="100%" height="6" aria-hidden="true">
+        <rect width="100%" height="6" rx="3" fill="var(--line)"/>
+        <rect width="${(100 * changed) / compared}%" height="6" rx="3" fill="currentColor"/>
+      </svg>
+      <p class="meta">${label("양쪽 1위가 모두 남은 작업만 집계합니다. 재추천하면 저장된 순위가 바뀔 수 있습니다.", "Only tasks with both first picks count. A new recommendation can change the saved ranking.")}</p>
+    </div>
+    <div class="pick-examples">
+      ${
+        examples.length
+          ? `<div class="pick-key meta"><span>${label("도구 조합별 최근 사례", "Latest example per tool pair")}</span><span>${t(method)} → Hydrogen</span></div>
+        ${examples.map(comparisonRow).join("")}`
+          : empty(
+              label(
+                "모든 비교 대상에서 같은 도구가 1위였습니다.",
+                "Both ranked the same tool first on every comparable task.",
+              ),
+            )
+      }
+    </div>
+  </div>`;
+}
+
+function compareRankings(data) {
+  const methods = ["vector", "fusion", "keyword"].filter(
+    (method) => data.comparisons?.[method]?.compared,
+  );
+  const title = label(
+    "검색 1위와 Hydrogen 추천 1위",
+    "Search and Hydrogen top picks",
+  );
+  if (!methods.length) {
+    if (!data.recommended_tasks) return "";
+    return `<section class="panel block pick-comparison"><h2>${title}</h2><p class="sub">${label("검색과 Hydrogen의 1위가 모두 기록되면 여기서 비교할 수 있습니다.", "Comparisons appear once a task has both a search and a Hydrogen top pick.")}</p></section>`;
+  }
+  return `<section class="panel block pick-comparison">
+    <div class="section-head"><h2>${title}</h2>
+    <select id="compare-method" aria-label="${t("rankBy")}">${methods.map((method) => `<option value="${method}">${t(method)}</option>`).join("")}</select></div>
+    <div aria-live="polite">${methods.map((method, i) => comparisonSummary(method, data.comparisons[method], i === 0)).join("")}</div>
+  </section>`;
+}
+
 function categoryName(name) {
   return name === "Uncategorized" ? t("uncategorized") : esc(name);
 }
@@ -203,6 +265,11 @@ function filterOutcomes(select) {
 
 document.addEventListener("change", ({ target }) => {
   if (target.id === "result-category") filterOutcomes(target);
+  if (target.id === "compare-method") {
+    for (const panel of document.querySelectorAll("[data-rank-method]")) {
+      panel.hidden = panel.dataset.rankMethod !== target.value;
+    }
+  }
 });
 
 document.addEventListener("click", (event) => {
@@ -269,6 +336,7 @@ export async function analytics() {
   return `${head(t("analytics"), t("analyticsIntro"))}
     <div class="usage-page">
       ${overview(data)}
+      ${compareRankings(data)}
       ${
         data.uses
           ? `<div class="usage-grid">${dailyChart(data.daily)}${categoryChart(data.categories)}

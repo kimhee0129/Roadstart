@@ -1,7 +1,7 @@
 import pytest
 
 from roadstart import catalog, codex, experience
-from roadstart.db import Database, now
+from roadstart.db import Database, encode, now, touch_session
 
 
 @pytest.fixture()
@@ -47,3 +47,74 @@ def test_category_drilldown_matches_counts_and_includes_removed_tools(database):
     assert groups["Uncategorized"]["tool_ids"] == ["cli:three"]
     for group in groups.values():
         assert sum(tools[key]["uses"] for key in group["tool_ids"]) == group["uses"]
+
+
+def recommend(
+    db, session, task, *, vector=1, ranked=True, legacy=False, candidate="one"
+):
+    touch_session(db, session, "Example", now())
+    trace = {
+        "candidates": [
+            {
+                "id": "cli:" + candidate,
+                "name": candidate,
+                "vector_rank": vector,
+                "fusion_rank": 2,
+            },
+            {
+                "id": "cli:two",
+                "name": "two",
+                "vector_rank": 2,
+                "fusion_rank": 1,
+                "final_rank": 1 if ranked else None,
+            },
+        ]
+    }
+    db.execute(
+        """INSERT INTO recommendations(session_id,query_key,query,ranking,mode,updated,task_id,trace)
+           VALUES (?,?,?,?,'openrouter',?,?,?)""",
+        (
+            session,
+            task,
+            "Check the project",
+            encode([{"id": "cli:two"}] if ranked else []),
+            now(),
+            "" if legacy else task,
+            None if legacy else encode(trace),
+        ),
+    )
+
+
+def test_rank_comparison_uses_only_first_picks_and_task_scoped_outcomes(database):
+    with database.connect() as db:
+        recommend(db, "a", "task", candidate="three")
+        recommend(db, "b", "task")
+        recommend(db, "b", "search-top-outside-pool", vector=4)
+        recommend(db, "b", "no-final", ranked=False)
+        recommend(db, "b", "old", legacy=True)
+    record(database, "b", "task", "three", "partial")
+    record(database, "b", "task", "two")
+    record(database, "a", "other", "one")
+    result = experience.stats(database)
+    assert result["adoption_rate"] == 1
+    comparisons = result["comparisons"]
+    assert comparisons["fusion"] == {"compared": 3, "changed": 0, "examples": []}
+    assert comparisons["keyword"] == {"compared": 0, "changed": 0, "examples": []}
+    vector = comparisons["vector"]
+    assert vector["compared"] == vector["changed"] == 2
+    examples = {item["session_id"]: item for item in vector["examples"]}
+    assert examples["a"]["uses"] == []
+    assert examples["b"]["search"] == "one" and examples["b"]["final"] == "two"
+    assert examples["b"]["uses"] == [
+        {"tool_id": "cli:three", "name": "three", "outcome": "partial"},
+        {"tool_id": "cli:two", "name": "two", "outcome": "success"},
+    ]
+
+
+def test_comparison_counts_all_saved_tasks_but_limits_examples(database):
+    with database.connect() as db:
+        for i in range(60):
+            recommend(db, "a", str(i), candidate=f"candidate-{i // 10}")
+    vector = experience.stats(database)["comparisons"]["vector"]
+    assert vector["compared"] == vector["changed"] == 60
+    assert [item["task_id"] for item in vector["examples"]] == ["59", "49", "39"]
