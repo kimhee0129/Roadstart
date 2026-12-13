@@ -112,6 +112,27 @@ def test_catalog_change_during_request(database):
     assert not database.rows("SELECT * FROM tool_categories WHERE tool_id='mcp:art'")
 
 
+def test_count_rechecks_earlier_batches_after_sync(database, monkeypatch):
+    monkeypatch.setattr(management, "CATEGORY_BATCH", 1)
+
+    class SyncBetweenBatches(Model):
+        def chat(self, *args):
+            if self.requests:
+                with database.connect() as db:
+                    catalog.put(
+                        db, codex.item("mcp", "art", "Art", "Revised tools", {}), now()
+                    )
+            return super().chat(*args)
+
+    result = management.categorize(database, SyncBetweenBatches())
+    assert result["categorized"] == 1
+    assert result["remaining"] == 1
+    assert management.categorize(database, Model())["remaining"] == 0
+    assert (
+        management.categorize(database, Model(), force=True, limit=1)["remaining"] == 1
+    )
+
+
 def test_mcp_reordering_keeps_existing_categories_and_embedding_text(database):
     functions = [
         {"name": name, "description": "Action " + name, "inputSchema": {}}

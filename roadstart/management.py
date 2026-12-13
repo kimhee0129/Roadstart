@@ -198,7 +198,7 @@ def categorize(database, router, *, force=False, tool_id=None, limit=None):
                 503,
             )
         work = pending[:limit]
-        count = 0
+        completed = set()
         for start in range(0, len(work), CATEGORY_BATCH):
             batch = work[start : start + CATEGORY_BATCH]
             # A plugin ID can be longer than the label itself. Short aliases keep
@@ -236,17 +236,29 @@ def categorize(database, router, *, force=False, tool_id=None, limit=None):
                         "INSERT INTO tool_categories VALUES (?,?)",
                         ((ident, name) for name in names),
                     )
-                    count += 1
-        return {
-            "categorized": count,
-            "unchanged": len(tools) - len(pending),
-            "remaining": len(pending) - count,
-            "categories": [
-                r["category"]
-                for r in database.rows(
-                    "SELECT DISTINCT category FROM tool_categories ORDER BY category COLLATE NOCASE"
+                    completed.add(ident)
+        # A sync may have invalidated earlier batches or added tools while
+        # Hydrogen was working. Report one consistent snapshot at completion.
+        with database.connect() as db:
+            db.execute("BEGIN")
+            current = {
+                r[0]
+                for r in db.execute(
+                    "SELECT id FROM tools WHERE ? IS NULL OR id=?", (tool_id, tool_id)
                 )
-            ],
+            }
+            labels = _category_rows(db)
+        ready = current.intersection(labels)
+        if force:
+            ready.intersection_update(completed)
+        return {
+            "categorized": len(ready & completed),
+            "unchanged": len(ready - completed),
+            "remaining": len(current - ready),
+            "categories": sorted(
+                {label for names in labels.values() for label in names},
+                key=str.casefold,
+            ),
         }
     finally:
         _classification.release()
