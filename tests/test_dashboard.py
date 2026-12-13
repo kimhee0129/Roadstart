@@ -17,6 +17,8 @@ from roadstart.db import Database
 
 class DashboardRouter(StubRouter):
     def chat(self, instruction, data, operation):
+        if operation == "consolidate":
+            return {"summary": "Works well for rendering examples."}
         if operation == "categorize":
             return {
                 "tools": [
@@ -247,7 +249,18 @@ def test_trial_confidence_and_discovery(dashboard):
             page.get_by_text("render checks", exact=True).wait_for()
             assert page.get_by_text("Suggested trial", exact=True).count() == 0
             assert "36%" in page.locator(".confidence").inner_text()
+            httpx.post(
+                dashboard + "/api/consolidate",
+                headers=headers,
+                json={"tool_id": "cli:python"},
+            ).raise_for_status()
             page.get_by_role("link", name="Evaluations").click()
+            page.locator(".consolidated summary").click()
+            page.get_by_text(
+                "Works well for rendering examples.", exact=True
+            ).wait_for()
+            page.get_by_text("Earlier task notes", exact=False).click()
+            assert page.get_by_text("Worked on the example", exact=True).count() == 3
             page.get_by_role("button", name="Add feedback").click()
             page.get_by_label("Task context").fill("checks")
             page.get_by_label("Feedback", exact=True).fill("keep the setup")
