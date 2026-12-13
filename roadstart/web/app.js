@@ -399,24 +399,41 @@ async function settingsPage() {
     api("settings"),
     api("overview"),
   ]);
-  const keySpend = settings.key_set
-    ? await api("billing/key").catch(() => null)
-    : null;
   const usage = overview.usage;
   return (
     head(t("settings"), t("settingsIntro")) +
-    `<section class="panel settings"><form id="settings-form">
+    `<div class="settings-grid"><section class="panel settings"><form id="settings-form">
   <div class="section-head"><h2>OpenRouter</h2><span class="type">${settings.key_set ? t("keySet") : t("keyMissing")}</span></div>
   <label class="field">${t("apiKey")}<input type="password" autocomplete="new-password" name="api_key" ${settings.key_env ? "disabled" : ""} placeholder="${settings.key_env ? t("keyEnv") : settings.key_set ? t("newKey") : t("keyHint")}">
   <small class="meta">${settings.key_env ? t("keyManaged") : t("keyStored")}</small></label>
   <label class="field">${t("model")}<input readonly value="${esc(settings.chat_model)}"></label>
   <label class="field">${t("embedding")}<input name="embed_model" maxlength="300" required pattern=".*\\S.*" value="${esc(settings.embed_model)}"></label><p class="meta">${t("modelsRequired")}</p>
   <div class="actions"><button class="primary">${t("saveSettings")}</button>${settings.key_set && !settings.key_env ? button("clear-key", t("clearKey")) : ""}</div></form></section>
-  <section class="settings panel block spacer"><h2>${t("usage")}</h2><p class="detail-text">${t("tokens", number(usage.calls), number(usage.tokens))}</p>
-  <p>Roadstart ${usage.unknown && !usage.priced ? t("noPrice") : `${usage.unknown ? t("known") : t("total")} $${esc(usage.verified_usd)}`}${usage.unknown ? ` · ${t("unpriced", number(usage.unknown))}` : ""}</p>
-  ${usage.models.map((m) => `<p class="meta">${esc(m.model)} · ${m.unknown === m.calls ? t("noPrice") : t("known") + " $" + esc(m.verified)} · ${t("unpriced", number(m.unknown))}</p>`).join("")}
-  ${settings.key_set ? (keySpend ? `<h3 class="spacer">${t("totalKey")}</h3><p>$${esc(keySpend.total_usd)} · ${t("credit")} $${esc(keySpend.credit_usd)} + ${t("byok")} $${esc(keySpend.byok_usd)}</p>` : `<p class="meta">${t("keyUnavailable")}</p>`) : ""}</section>`
+  <section class="settings panel block billing">
+  <h2>${t("usage")}</h2>
+  <div class="bill-total"><span>Roadstart · ${usage.unknown ? t("known") : t("total")}</span>
+    <strong>${usage.unknown && !usage.priced ? "—" : "$" + esc(usage.verified_usd)}</strong>
+    <span class="meta">${t("tokens", number(usage.calls), number(usage.tokens))}${usage.unknown ? ` · ${t("unpriced", number(usage.unknown))}` : ""}</span>
+  </div>
+  ${usage.models
+    .map(
+      (m) => `<div class="model-cost"><span>${esc(m.model)}</span>
+  <span>${m.unknown === m.calls ? t("noPrice") : "$" + esc(m.verified)}</span>
+  ${m.unknown ? `<span class="meta">${t("unpriced", number(m.unknown))}</span>` : ""}</div>`,
+    )
+    .join("")}
+  ${settings.key_set ? `<div id="key-cost" aria-live="polite"><h3>${t("totalKey")}</h3><p class="meta">${t("loading")}</p></div>` : ""}
+  </section></div>`
   );
+}
+async function keyCost(target) {
+  const spend = await api("billing/key").catch(() => null);
+  if (!target.isConnected) return;
+  target.innerHTML =
+    `<h3>${t("totalKey")}</h3>` +
+    (spend
+      ? `<p>$${esc(spend.total_usd)}</p><p class="meta">${t("credit")} $${esc(spend.credit_usd)} · ${t("byok")} $${esc(spend.byok_usd)}</p>`
+      : `<p class="meta">${t("keyUnavailable")}</p>`);
 }
 const screens = {
   overview,
@@ -439,6 +456,8 @@ async function render() {
     const html = await screens[current]();
     if (seq === ticket) {
       content.innerHTML = html;
+      const billing = document.querySelector("#key-cost");
+      if (billing) keyCost(billing);
       if (current === "overview") drawHorizon(document.querySelector("#sky"));
       document.title = t(current) + " · Roadstart";
     }
