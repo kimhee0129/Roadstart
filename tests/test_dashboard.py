@@ -15,10 +15,22 @@ from roadstart.api import create_app
 from roadstart.db import Database
 
 
+class DashboardRouter(StubRouter):
+    def chat(self, instruction, data, operation):
+        if operation == "categorize":
+            return {
+                "tools": [
+                    {"id": item["id"], "categories": ["Scripting", "Development"]}
+                    for item in data["tools"]
+                ]
+            }
+        return super().chat(instruction, data, operation)
+
+
 @pytest.fixture
 def dashboard(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "api_key", lambda: "")
-    app = create_app(Database(tmp_path / "ui.sqlite"), StubRouter)
+    app = create_app(Database(tmp_path / "ui.sqlite"), DashboardRouter)
     server = uvicorn.Server(uvicorn.Config(app, log_level="error"))
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
@@ -57,6 +69,17 @@ def test_dashboard_roundtrip_and_narrow_layout(dashboard):
             page.get_by_label("설치된 CLI 이름").fill("python")
             click("button", "등록")
             page.get_by_role("dialog").wait_for(state="hidden")
+            click("button", "자동 분류")
+            page.get_by_role("dialog").get_by_role("button", name="자동 분류").click()
+            page.get_by_label("카테고리", exact=True).select_option(label="Scripting")
+            page.get_by_label("사용 및 버전", exact=True).select_option(label="신규")
+            page.locator("#catalog-rows [data-action=tool]").click()
+            page.get_by_text("Development · Scripting", exact=True).wait_for()
+            page.get_by_text("설치 버전", exact=True).wait_for()
+            page.keyboard.press("Escape")
+            page.get_by_label("사용 및 버전").select_option(label="사용 기록 있음")
+            page.get_by_text("0개 도구", exact=True).wait_for()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             click("link", "사용 경험")
             click("button", "의견 기록")
             page.get_by_label("적용 범위").select_option("preference")
@@ -83,7 +106,9 @@ def test_dashboard_roundtrip_and_narrow_layout(dashboard):
                 has_text="Recorded observation"
             ).get_by_text("수정").click()
             page.get_by_label("다음 도구 선택 기준").fill("격리된 복사본에서만 사용")
+            page.get_by_label("버그 가능성").fill("Version-dependent")
             click("button", "저장")
+            page.get_by_text("버그 가능성 · Version-dependent").wait_for()
             page.get_by_text("격리된 복사본에서만 사용", exact=True).wait_for()
             page.get_by_text("관찰 원문", exact=True).click()
             page.locator("article.note details[open]").get_by_text(

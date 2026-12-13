@@ -83,6 +83,9 @@ document.querySelector("#close-dialog").onclick = close;
 let catalog = [],
   notes = [],
   tab = "all",
+  category = "",
+  activity = "allActivity",
+  categorizing = false,
   needle = "",
   page = 0,
   ticket = 0,
@@ -177,13 +180,53 @@ async function overview() {
   <p class="meta status-line">${t("lastSync")} · ${date(data.last_sync)}</p></section></div>`
   );
 }
+const statuses = {
+  allActivity: () => true,
+  new: (tool) => tool.is_new,
+  unused: (tool) => !tool.uses,
+  recorded: (tool) => tool.uses > 0,
+  versionDiff: (tool) =>
+    tool.installed_version &&
+    tool.latest_version &&
+    tool.installed_version !== tool.latest_version,
+  versionMissing: (tool) => !tool.installed_version,
+};
+function toolRow(tool) {
+  const labels = [
+    tool.is_new ? t("new") : t("verifiedUses", number(tool.uses)),
+    tool.installed_version,
+    ...tool.categories,
+  ].filter(Boolean);
+  const description = [tool.workspace, tool.description]
+    .filter(Boolean)
+    .join(" · ");
+  return `<button class="row" data-action="tool" data-id="${esc(tool.id)}">
+    <span class="tool-icon">${icon(glyph[tool.kind])}</span>
+    <span class="grow"><span class="title">${esc(tool.name)}</span>
+    <span class="meta ellipsis">${esc(description)}</span>
+    <span class="tool-tags">${labels.map((label) => `<span>${esc(label)}</span>`).join("")}</span></span>
+    ${kindTag(tool.kind)}</button>`;
+}
 function catalogRows() {
   const filter = needle.trim().toLocaleLowerCase();
   const rows = catalog.filter(
-    (t) =>
-      (tab === "all" || t.kind === tab) &&
+    (tool) =>
+      (tab === "all" || tool.kind === tab) &&
+      statuses[activity](tool) &&
+      (!category ||
+        (category === "-"
+          ? !tool.categories.length
+          : tool.categories.includes(category.slice(1)))) &&
       (!filter ||
-        (t.name + " " + t.description + " " + t.id + " " + (t.workspace || ""))
+        [
+          tool.name,
+          tool.description,
+          tool.id,
+          tool.workspace,
+          tool.installed_version,
+          ...tool.categories,
+        ]
+          .join(" ")
           .toLocaleLowerCase()
           .includes(filter)),
   );
@@ -193,16 +236,7 @@ function catalogRows() {
   return `<p class="meta">${t("toolsFound", number(rows.length))}</p><div class="tablepanel panel">${
     rows
       .slice(page * size, (page + 1) * size)
-      .map((t) =>
-        row(
-          "tool",
-          t.id,
-          t.name,
-          t.workspace ? t.workspace + " · " + t.description : t.description,
-          glyph[t.kind],
-          kindTag(t.kind),
-        ),
-      )
+      .map(toolRow)
       .join("") || empty(t("noTools"))
   }</div>
   ${max > 1 ? `<div class="pager"><button data-action="prev" ${page === 0 ? "disabled" : ""}>${t("prev")}</button><span class="meta">${page + 1} / ${max}</span><button data-action="next" ${page + 1 >= max ? "disabled" : ""}>${t("next")}</button></div>` : ""}`;
@@ -217,15 +251,40 @@ function filterButtons() {
 }
 async function catalogPage() {
   catalog = await api("catalog");
+  const categories = [
+    ...new Set(catalog.flatMap((tool) => tool.categories)),
+  ].sort((a, b) => a.localeCompare(b, language));
+  const remaining = catalog.filter((tool) => !tool.categories.length).length;
+  if (
+    category &&
+    (category === "-" ? !remaining : !categories.includes(category.slice(1)))
+  )
+    category = "";
+  const classify = categorizing
+    ? `<button disabled>${t("categorizing")}</button>`
+    : remaining
+      ? button("categorize", t("categorize"))
+      : "";
   return (
     head(
       t("toolCatalog"),
       t("catalogIntro"),
-      syncButton() + button("add", t("addCli"), "plus", true),
+      classify + syncButton() + button("add", t("addCli"), "plus", true),
     ) +
     syncStatus() +
     `
-  <div class="toolbar"><div class="seg" id="filters">${filterButtons()}</div><input class="search" id="search" type="search" aria-label="${t("search")}" placeholder="${t("searchHint")}" value="${esc(needle)}"></div><div id="catalog-rows">${catalogRows()}</div>`
+  <div class="toolbar"><div class="seg" id="filters">${filterButtons()}</div>
+  <div class="catalog-search">
+  <select id="category" aria-label="${t("categories")}"><option value="">${t("allCategories")}</option>
+  ${remaining ? `<option value="-" ${category === "-" ? "selected" : ""}>${t("uncategorized")} (${number(remaining)})</option>` : ""}
+  ${categories.map((label) => `<option value="+${esc(label)}" ${category === "+" + label ? "selected" : ""}>${esc(label)}</option>`).join("")}</select>
+  <select id="activity" aria-label="${t("activity")}">${Object.keys(statuses)
+    .map(
+      (name) =>
+        `<option value="${name}" ${activity === name ? "selected" : ""}>${t(name)}</option>`,
+    )
+    .join("")}</select>
+  <input class="search" id="search" type="search" aria-label="${t("search")}" placeholder="${t("searchHint")}" value="${esc(needle)}"></div></div><div id="catalog-rows">${catalogRows()}</div>`
   );
 }
 async function sessionsPage() {
@@ -247,12 +306,18 @@ function noteCard(n, controls = true) {
       : "";
   return `<article class="note"><div class="tagline"><strong>${esc(n.tool_name)}</strong><span class="type">${n.author === "user" ? t("user") : "Codex"} · ${kind}</span></div>
   <p class="meta">${esc(n.context)} · ${esc(n.project)} · ${date(n.updated)}</p><p>${esc(n.guidance || n.feedback)}</p>
+  ${n.bug_note ? `<p class="message">${t("bugNote")} · ${esc(n.bug_note)}</p>` : ""}
   ${n.guidance ? `<details><summary>${t("observation")}</summary><p>${esc(n.feedback)}</p></details>` : ""}
   ${n.original_feedback ? `<details><summary>${t("original")}</summary><p>${esc(n.original_feedback)}</p></details>` : ""}
   ${controls ? `<div class="actions">${edit}<button data-action="del-note" data-id="${n.id}">${t("delete")}</button></div>` : ""}</article>`;
 }
 async function evaluations() {
-  notes = await api("evaluations");
+  const [recordsByTool, tools] = await Promise.all([
+    api("evaluations"),
+    api("catalog"),
+  ]);
+  notes = recordsByTool;
+  const summaries = tools.filter((tool) => tool.summary);
   const activeLesson = (n) =>
     n.can_evaluate && (n.guidance || n.scope === "preference");
   const lessons = notes.filter(activeLesson);
@@ -263,7 +328,18 @@ async function evaluations() {
       t("evalIntro"),
       button("new-note", t("addFeedback"), "plus", true),
     ) +
-    `<section class="panel block">${lessons.map((n) => noteCard(n)).join("") || empty(t("noLessons"))}</section>
+    (summaries.length
+      ? `<section class="panel block consolidated"><h2>${t("summaries")}</h2>
+    ${summaries
+      .map(
+        (
+          tool,
+        ) => `<details class="note"><summary>${esc(tool.name)} · ${t("evaluationSummary", number(tool.evaluation_count))}</summary>
+    <p>${esc(tool.summary)}</p></details>`,
+      )
+      .join("")}</section>`
+      : "") +
+    `<section class="panel block"><h2>${t("rawNotes")}</h2>${lessons.map((n) => noteCard(n)).join("") || empty(t("noLessons"))}</section>
     ${records.length ? `<details class="panel block spacer"><summary>${t("previous", number(records.length))}</summary>${records.map((n) => noteCard(n)).join("")}</details>` : ""}`
   );
 }
@@ -339,6 +415,34 @@ function confirmAction(title, description, action, id) {
 async function perform(action, id) {
   if (action === "retry") return render();
   if (action === "cancel") return close();
+  if (action === "categorize") {
+    const pending = catalog.filter((tool) => !tool.categories.length).length;
+    return modal(
+      t("categorize"),
+      `<p class="detail-text">${t("categoryPrompt", number(pending))}</p>
+      <div class="actions spacer">${button("cancel", t("cancel"))}${button("start-categorize", t("categorize"), null, true)}</div>`,
+    );
+  }
+  if (action === "start-categorize") {
+    if (categorizing) return;
+    close();
+    categorizing = true;
+    const trigger = document.querySelector('[data-action="categorize"]');
+    if (trigger) {
+      trigger.disabled = true;
+      trigger.textContent = t("categorizing");
+    }
+    try {
+      const data = await api("categorize", "POST", {});
+      notice(
+        t("categorized", number(data.categorized), number(data.remaining)),
+      );
+    } finally {
+      categorizing = false;
+      if (view() === "catalog") await render();
+    }
+    return;
+  }
   if (action === "sync") {
     if (syncPending) return;
     syncPending = true;
@@ -358,6 +462,8 @@ async function perform(action, id) {
   }
   if (action === "filter-kind") {
     tab = id;
+    category = "";
+    activity = "allActivity";
     needle = "";
     page = 0;
     location.hash = "catalog";
@@ -403,7 +509,7 @@ async function perform(action, id) {
       t("editEval"),
       `<form id="edit-form" data-id="${esc(id)}"><label class="field">${esc(n.tool_name)} · ${n.author === "user" ? t("feedback") : t("observation")}<textarea name="feedback" placeholder="${t("feedbackHint")}" required rows="4" maxlength="4000">${esc(n.feedback)}</textarea></label>
       ${n.author === "user" ? `<label class="field">${t("originalOptional")}<textarea name="original_feedback" rows="2" maxlength="4000">${esc(n.original_feedback)}</textarea></label>` : ""}
-      ${n.author === "agent" ? `<label class="field">${t("nextUse")}<textarea name="guidance" rows="3" maxlength="1000" placeholder="${t("guidanceHint")}">${esc(n.guidance)}</textarea></label>` : ""}
+      ${n.author === "agent" ? `<label class="field">${t("nextUse")}<textarea name="guidance" rows="3" maxlength="1000" placeholder="${t("guidanceHint")}">${esc(n.guidance)}</textarea></label><label class="field">${t("bugNote")}<textarea name="bug_note" rows="2" maxlength="1000">${esc(n.bug_note)}</textarea></label>` : ""}
       <div class="form-error" role="alert"></div><button class="primary">${t("save")}</button></form>`,
     );
   }
@@ -447,6 +553,12 @@ document.addEventListener("input", (e) => {
   }
 });
 document.addEventListener("change", (e) => {
+  if (e.target.id === "category" || e.target.id === "activity") {
+    if (e.target.id === "category") category = e.target.value;
+    else activity = e.target.value;
+    page = 0;
+    document.querySelector("#catalog-rows").innerHTML = catalogRows();
+  }
   if (e.target.id === "workspace-picker") {
     workspace = e.target.value;
     sessionStorage.setItem("roadstart.workspace", workspace);

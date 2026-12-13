@@ -1,4 +1,4 @@
-import { t } from "./i18n.js";
+import { t, number } from "./i18n.js";
 import { api, date, empty, esc, kindTag, modal } from "./ui.js";
 
 function disclosure(title, body) {
@@ -11,6 +11,17 @@ export async function showTool(id) {
   const specs = [...functions, ...commands];
   const hasMetadata = Object.values(metadata).some((v) => v != null);
   const limit = 24;
+  const facts = [
+    ["categories", tool.categories.join(" · ") || t("uncategorized")],
+    ["source", tool.install_source || tool.source],
+    ["managedBy", tool.managed_by],
+    ["installed", tool.installed_version || "—"],
+    ["latest", tool.latest_version || "—"],
+    ["checkedAt", date(tool.version_checked_at)],
+    ["uses", number(tool.uses)],
+    ["lastUse", date(tool.last_used)],
+    ["evaluations", number(tool.evaluation_count)],
+  ];
   const filter =
     specs.length > limit
       ? `<label class="field">${t("specSearch")}<input id="spec-search" type="search" placeholder="${t("specHint")}"></label>`
@@ -18,7 +29,13 @@ export async function showTool(id) {
   modal(
     tool.name,
     `${kindTag(tool.kind)}<p class="detail-text">${esc(tool.description)}</p>
-    <p class="meta">${esc(tool.source)} · ${date(tool.updated)}</p>${filter}
+    <p class="meta">${esc(tool.id)} · ${date(tool.updated)}</p>
+    <dl class="tool-facts">${facts
+      .filter(([, value]) => value)
+      .map(([label, value]) => `<dt>${t(label)}</dt><dd>${esc(value)}</dd>`)
+      .join("")}</dl>
+    ${tool.summary ? `<h3>${t("knowledge")}</h3><p class="detail-text">${esc(tool.summary)}</p>` : ""}
+    ${filter}
     <div id="specs" class="detail-grid spacer"></div>
     ${hasMetadata ? `<div class="detail-grid">${disclosure(t("metadata"), JSON.stringify(metadata, null, 2))}</div>` : ""}
     ${tool.kind === "cli" ? `<button class="danger spacer" data-action="del-cli" data-id="${esc(id)}">${t("removeCli")}</button>` : ""}`,
