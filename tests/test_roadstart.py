@@ -953,3 +953,22 @@ def test_install_roundtrip_and_user_file_conflict(tmp_path, monkeypatch):
     with pytest.raises(ValueError):
         install.run("install")
     assert skill.read_text() == "user-owned"
+
+
+def test_existing_managed_block_upgrades_in_place(tmp_path, monkeypatch):
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    path = tmp_path / "AGENTS.md"
+    path.write_text(
+        "before\n\n<!-- Roadstart 0.1.0 managed -->\nlegacy\n<!-- End Roadstart -->\nafter",
+        encoding="utf8",
+    )
+    install.run("install")
+    install.run("install")
+    text = path.read_text(encoding="utf8")
+    assert text.startswith("before") and text.endswith("after")
+    assert text.count(install.START) == text.count(install.END) == 1
+    assert "legacy" not in text and "roadstart use" in text
+    skill = (tmp_path / "skills/roadstart/SKILL.md").read_text(encoding="utf8")
+    assert (
+        "{{CLI}}" not in skill and "upgrade --all" in skill and "consolidate" in skill
+    )
