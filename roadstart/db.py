@@ -65,6 +65,15 @@ class Database:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(SCHEMA)
             db.execute("BEGIN IMMEDIATE")
+            rec_columns = {
+                r["name"] for r in db.execute("PRAGMA table_info(recommendations)")
+            }
+            if "task_id" not in rec_columns:
+                db.execute(
+                    "ALTER TABLE recommendations ADD COLUMN task_id TEXT NOT NULL DEFAULT ''"
+                )
+            if "trace" not in rec_columns:
+                db.execute("ALTER TABLE recommendations ADD COLUMN trace TEXT")
             if "receipt" not in {
                 r["name"] for r in db.execute("PRAGMA table_info(usage)")
             }:

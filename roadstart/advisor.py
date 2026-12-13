@@ -273,7 +273,8 @@ def recommend(database, router, query, session_id, project, cwd=""):
     with database.connect() as db:
         touch_session(db, session_id, project, stamp)
         db.execute(
-            """INSERT INTO recommendations VALUES (?,?,?,?,?,?) ON CONFLICT(session_id,query_key)
+            """INSERT INTO recommendations(session_id,query_key,query,ranking,mode,updated)
+               VALUES (?,?,?,?,?,?) ON CONFLICT(session_id,query_key)
                    DO UPDATE SET query=excluded.query,ranking=excluded.ranking,mode=excluded.mode,updated=excluded.updated""",
             (
                 session_id,

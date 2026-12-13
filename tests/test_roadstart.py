@@ -221,11 +221,11 @@ def test_offline_english_migration_is_atomic_and_preserves_identity(database):
         catalog.put(db, tool, stamp)
         db.execute("INSERT INTO sessions VALUES ('old','A',?)", (stamp,))
         db.execute(
-            "INSERT INTO recommendations VALUES ('old','요청','요청',?,'openrouter',?)",
+            "INSERT INTO recommendations(session_id,query_key,query,ranking,mode,updated) VALUES ('old','요청','요청',?,'openrouter',?)",
             (json.dumps([entry]), stamp),
         )
         db.execute(
-            "INSERT INTO recommendations VALUES ('old','check','Check','[]','openrouter',?)",
+            "INSERT INTO recommendations(session_id,query_key,query,ranking,mode,updated) VALUES ('old','check','Check','[]','openrouter',?)",
             (stamp,),
         )
         db.execute(
