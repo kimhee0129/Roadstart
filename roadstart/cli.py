@@ -284,6 +284,9 @@ def main():
         )
         return
     try:
+        # Resolve explicit relative --cwd paths where the CLI was invoked.
+        if getattr(args, "cwd", None):
+            args.cwd = str(Path(args.cwd).resolve())
         method, route, payload = endpoint(args)
         with httpx.Client(timeout=1800, trust_env=False) as client:
             response = client.request(

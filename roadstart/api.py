@@ -20,6 +20,7 @@ from . import (
     history,
     journal,
     management,
+    onboarding,
 )
 from .codex import CodexError
 from .db import Database
@@ -100,7 +101,7 @@ class Register(Input):
 
 
 class Sync(Input):
-    cwd: str = ""
+    cwd: str | None = None
 
 
 class Categorize(Input):
@@ -237,7 +238,7 @@ def create_app(database=None, router_factory=Router):
     def overview(insights: bool = False):
         with database.connect() as db:
             db.execute("BEGIN")
-            roots = sorted({str(path) for path in catalog_roots(db).values() if path})
+            roots, setup = onboarding.progress(db)
             counts = {
                 r[0]: r[1]
                 for r in db.execute("SELECT kind,count(*) FROM tools GROUP BY kind")
@@ -267,6 +268,7 @@ def create_app(database=None, router_factory=Router):
         return {
             "counts": counts,
             "workspaces": roots,
+            "setup": setup,
             "usage": calls,
             "key_set": bool(config.api_key()),
             **extra,
@@ -300,7 +302,7 @@ def create_app(database=None, router_factory=Router):
 
     @app.post("/api/catalog/sync")
     def sync(payload: Sync):
-        return catalog.refresh(database, payload.cwd or os.getcwd())
+        return catalog.refresh(database, payload.cwd)
 
     @app.post("/api/catalog/cli")
     def add(payload: Register):

@@ -1,4 +1,5 @@
 import { dashboard } from "./workspace.js";
+import { onboarding, openSetup, bindSetup, setupReturn, firstVisit } from "./onboarding.js";
 import { categoryBrowser, upgradeGuide, copyPlan } from "./collection.js";
 import { taskList, taskFilter } from "./tasks.js";
 import { drawHorizon } from "./horizon.js";
@@ -99,6 +100,13 @@ let catalog = [],
   syncReport = null;
 const key = encodeURIComponent;
 let workspace = sessionStorage.getItem("roadstart.workspace") || "";
+bindSetup(render, (cwd) => {
+  workspace = cwd;
+  sessionStorage.setItem("roadstart.workspace", cwd);
+  lastAnswer = null;
+  recommendError = "";
+  syncReport = null;
+});
 function browserSession(cwd) {
   const slot = cwd ? "roadstart.session:" + cwd : "roadstart.session";
   let id = sessionStorage.getItem(slot);
@@ -148,10 +156,11 @@ function responseBox() {
 async function overview() {
   const data = await api("overview?insights=true");
   const picker = workspacePicker(data.workspaces);
-  return `<section class="horizon">
-  <canvas aria-hidden="true" id="sky"></canvas>
-  <div class="focus-area">
-  <h1>${t("ask")}</h1>
+  data.last_sync = data.setup?.projects?.find(p => p.cwd === workspace)?.updated
+    ?? (workspace ? null : data.last_sync);
+  const setup = onboarding(data, workspace);
+  const welcome = firstVisit(data);
+  const form = `
   <form id="recommend-form">
     <div class="command">
      ${icon("search")}
@@ -162,7 +171,14 @@ async function overview() {
     ${picker ? `<label class="project-select">${icon("folder")}${picker}</label>` : ""}
     ${data.key_set ? `<span class="model-name">${icon("spark")}Hydrogen</span><a href="#settings">${t("costs")}${icon("arrow-up-right")}</a>` : `<a href="#settings">${t("connect")}${icon("arrow-up-right")}</a>`}
     </div>
-  </form></div></section>
+  </form>`;
+  return `<section class="horizon">
+  <canvas aria-hidden="true" id="sky"></canvas>
+  <div class="focus-area">
+    ${welcome ? `<h1>${language === "ko" ? "Roadstart 시작하기" : "Welcome to Roadstart"}</h1>
+    <p class="setup-tagline">${language === "ko" ? "이미 설치한 도구 중에, 이번 작업에 더 잘 맞는 게 있을까요?" : "Which of the tools you already have would work best for your next task?"}</p>` : `<h1>${t("ask")}</h1>${form}`}
+  </div></section>
+  ${setup}${welcome ? `<section class="setup-sandbox"><h2>${t("ask")}</h2>${form}</section>` : ""}
   ${responseBox()}${syncStatus()}${dashboard(data, syncButton())}`;
 }
 const statuses = {
@@ -459,7 +475,7 @@ async function settingsPage() {
   ]);
   const usage = overview.usage;
   return (
-    head(t("settings"), t("settingsIntro")) +
+    head(t("settings"), t("settingsIntro")) + setupReturn() +
     `<div class="settings-grid"><section class="panel settings"><form id="settings-form">
   <div class="section-head"><h2>OpenRouter</h2><span class="type">${settings.key_set ? t("keySet") : t("keyMissing")}</span></div>
   <label class="field">${t("apiKey")}<input type="password" autocomplete="new-password" name="api_key" ${settings.key_env ? "disabled" : ""} placeholder="${settings.key_env ? t("keyEnv") : settings.key_set ? t("newKey") : t("keyHint")}">
@@ -648,13 +664,14 @@ async function perform(action, id, data) {
   }
   if (action === "sync") {
     if (syncPending) return;
+    if (!workspace) return openSetup();
     syncPending = true;
     for (const b of document.querySelectorAll('[data-action="sync"]')) {
       b.disabled = true;
       b.textContent = t("refreshing");
     }
     try {
-      const report = await api("catalog/sync", "POST", {});
+      const report = await api("catalog/sync", "POST", { cwd: workspace });
       syncReport = report.warnings.length ? report.warnings : null;
       notice(syncReport ? t("syncedNotice") : t("synced"));
     } finally {
@@ -803,7 +820,7 @@ document.addEventListener("input", (e) => {
     document.querySelector("#catalog-rows").innerHTML = catalogRows();
   }
 });
-document.addEventListener("change", (e) => {
+document.addEventListener("change", async (e) => {
   if (["author", "note-type", "task-filter"].includes(e.target.id))
     refreshHistory();
   if (e.target.matches(".rank-method")) selectRanking(e.target);
@@ -818,7 +835,9 @@ document.addEventListener("change", (e) => {
     sessionStorage.setItem("roadstart.workspace", workspace);
     lastAnswer = null;
     recommendError = "";
-    document.querySelector(".results")?.remove();
+    syncReport = null;
+    await render();
+    document.querySelector("#workspace-picker")?.focus({ preventScroll: true });
   }
 });
 document.addEventListener("submit", async (e) => {

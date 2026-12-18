@@ -6,7 +6,7 @@ import threading
 from array import array
 from collections import defaultdict
 
-from . import experience
+from . import experience, onboarding
 from .db import encode, now, touch_session
 from .history import can_evaluate, experiences
 from .messages import tr
@@ -500,6 +500,7 @@ def recommend(database, router, query, session_id, project, cwd="", task_id=None
                 encode(trace),
             ),
         )
+        onboarding.track_request(db, session_id, task_id, cwd)
         sources = _sources(db, trace, [])
     return {
         "ranking": ranking,

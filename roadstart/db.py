@@ -42,6 +42,17 @@ CREATE TABLE IF NOT EXISTS recommendations (
     query_key TEXT NOT NULL, query TEXT NOT NULL, ranking TEXT NOT NULL,
     mode TEXT NOT NULL, updated TEXT NOT NULL, PRIMARY KEY(session_id,query_key)
 );
+CREATE TABLE IF NOT EXISTS project_sync (
+    cwd TEXT PRIMARY KEY COLLATE NOCASE, updated TEXT NOT NULL,
+    counts TEXT NOT NULL, warning_count INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS task_workspaces (
+    session_id TEXT NOT NULL, query_key TEXT NOT NULL, cwd TEXT NOT NULL COLLATE NOCASE,
+    PRIMARY KEY(session_id,query_key),
+    FOREIGN KEY(session_id,query_key) REFERENCES recommendations(session_id,query_key)
+    ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS task_workspaces_cwd ON task_workspaces(cwd);
 CREATE TABLE IF NOT EXISTS evaluations (
     id INTEGER PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
     tool_id TEXT NOT NULL, context TEXT NOT NULL, author TEXT NOT NULL, scope TEXT NOT NULL,

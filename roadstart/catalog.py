@@ -6,7 +6,7 @@ import subprocess
 import threading
 from pathlib import Path
 
-from . import codex
+from . import codex, onboarding
 from .db import encode, now
 from .messages import tr
 from .router import ProviderError
@@ -105,6 +105,18 @@ def remove(db, ident):
 
 
 def refresh(database, cwd):
+    # Older dashboards omitted cwd. In this case refresh only shared tools,
+    # never let the server's own working directory stand in for a project.
+    shared_only = cwd is None
+    root = Path.home() if shared_only else Path(cwd)
+    if not root.is_absolute() or not root.is_dir():
+        raise ValueError(
+            tr(
+                "작업할 폴더의 전체 경로를 확인해 주세요.",
+                "Enter the full path of an existing project folder.",
+            )
+        )
+    cwd = str(root.resolve())
     if not SYNC_LOCK.acquire(blocking=False):
         raise ValueError(
             tr(
@@ -116,9 +128,15 @@ def refresh(database, cwd):
         groups, warnings, keep_prefixes, keep_paths = codex.inventory(cwd)
         if not groups:
             raise codex.CodexError(" · ".join(warnings))
+        if shared_only:
+            groups = {
+                kind: [t for t in items if t["native"].get("scope") != "repo"]
+                for kind, items in groups.items()
+            }
+        counts = {k: len(v) for k, v in groups.items()}
         stamp = now()
         with database.connect() as db:
-            other_workspaces = unavailable(db, cwd)
+            other_workspaces = unavailable(db, "" if shared_only else cwd)
             for kind, rows in groups.items():
                 existing = {
                     r[0]: r[1]
@@ -150,7 +168,18 @@ def refresh(database, cwd):
             db.execute(
                 "INSERT OR REPLACE INTO settings VALUES ('last_sync',?)", (stamp,)
             )
-        return {"counts": {k: len(v) for k, v in groups.items()}, "warnings": warnings}
+            if not shared_only:
+                scoped = sum(
+                    t["native"].get("scope") == "repo" for t in groups.get("skill", [])
+                )
+                onboarding.record_sync(
+                    db, cwd, stamp, {**counts, "scoped": scoped}, warnings
+                )
+        return {
+            "counts": counts,
+            "warnings": warnings,
+            "cwd": None if shared_only else cwd,
+        }
     finally:
         SYNC_LOCK.release()
 
