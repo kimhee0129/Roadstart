@@ -1,6 +1,7 @@
 import { learning } from "./learning.js";
+import { recommendationPath } from "./route.js";
 import { language, number, t } from "./i18n.js";
-import { api, date, empty, esc, head, icon, kindTag } from "./ui.js";
+import { api, date, empty, esc, icon, kindTag } from "./ui.js";
 
 function label(ko, en) {
   return language === "ko" ? ko : en;
@@ -350,9 +351,10 @@ function recent(recentUses, tools) {
 }
 
 export async function analytics() {
-  const data = await api("stats");
-  return `${head(t("analytics"), t("analyticsIntro"))}
-    <div class="usage-page">
+  const [data, panel] = await Promise.all([api("stats"), recommendationPath()]);
+  return `${panel}
+    <div class="usage-page" id="statistics" tabindex="-1">
+      <div class="section-head"><h2>${label("전체 통계", "Overall analytics")}</h2></div>
       ${overview(data)}
       ${learning(data)}
       ${compareRankings(data)}

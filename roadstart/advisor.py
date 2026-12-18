@@ -572,7 +572,13 @@ def session_detail(database, session_id):
             }
             for task_id, items in used.items()
         ]
+        registered = {r[0] for r in db.execute("SELECT id FROM tools")}
         for record in recs + unranked:
+            # Old decisions can refer to tools that have since been removed.
+            candidates = (record.get("trace") or {}).get("candidates", [])
+            ids = {item["id"] for item in [*candidates, *record["ranking"]]}
+            ids.update(item["tool_id"] for item in record["uses"])
+            record["registered_ids"] = sorted(registered & ids)
             record["workflow"] = overrides.get((session_id, record["task_id"])) or (
                 workflows.classify(record.get("query"), record.get("trace"))
             )

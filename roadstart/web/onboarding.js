@@ -51,6 +51,7 @@ function example() {
         <p>${say("처음부터 <code>rg --hidden</code>을 써서 배포 설정을 찾았어요.", "Codex used <code>rg --hidden</code> and found the workflow on the first try.")}</p>
       </section>
     </div>
+    <a class="route-link inline" href="#demo">${say("예시의 추천 경로 열기", "Explore this recommendation")}${icon("arrow-right")}</a>
   </aside>`;
 }
 
@@ -161,6 +162,7 @@ export function onboarding(data, cwd) {
   const existing = data.recommendations || data.uses || data.evaluations || data.last_sync;
   if (state === "closed" || (!state && existing))
     return `<div class="setup-small">
+      <a href="#analytics" class="inline">${icon("spark")}${say("추천 경로와 실험", "Recommendations & experiments")}${icon("arrow-right")}</a>
       ${action("guide", say("시작 안내", "Getting started"), false, "book-open")}
       ${action("resume", say("연결 상태 확인", "Check setup"), false, "compass")}</div>`;
 

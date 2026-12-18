@@ -1,0 +1,306 @@
+.routes {
+  container: route / inline-size;
+  --blue: #a5caff;
+  --mint: #83dcbd;
+  --lilac: #c8b1ff;
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 42px;
+}
+#path-body, #experiments, #statistics { scroll-margin-top: 20px }
+.demo-note { margin: 0 0 18px; color: #b5c7e0; font-size: 13px }
+.path-top a { margin: 0 }
+.path-top a.text-link { padding: 6px 5px }
+.route-link { font-size: 13px; color: #b6d6ff; margin: 12px 0 6px }
+.route-link:hover, .setup-small a:hover { text-decoration: underline }
+.path-top, .path-filters, .path-types, .path-heading, .path-actions,
+.path-legend, .request-trials, .verdict-title, .trial-tabs, .trial-subject,
+.actual-caption, .path-discovery {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.path-top, .path-filters, .path-legend { justify-content: space-between }
+.path-top { margin-bottom: 16px }
+.path-top .actions { min-width: 0; max-width: 100% }
+.path-top button, .path-filters select { font-size: 12px; padding-block: 7px }
+.jump-trials .icon:first-child { color: var(--lilac) }
+.path-filters { margin-bottom: 16px }
+.path-types, .trial-tabs { gap: 6px }
+.path-types button, .trial-tabs button {
+  color: #b9bdc7;
+  border: 1px solid transparent;
+  background: transparent;
+  padding: 7px 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.path-types .icon { width: 15px; height: 15px }
+.path-types button[aria-pressed=true], .trial-tabs button[aria-pressed=true] {
+  border-color: #41454e;
+  background: #22252b;
+  color: var(--text);
+}
+.path-card { overflow: hidden }
+.path-input {
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr) auto;
+  align-items: center;
+  gap: 15px;
+  padding: 20px var(--panel-pad);
+  background: linear-gradient(105deg, #1a2230, #14171e 56%, #141519);
+  border-bottom: 1px solid #303642;
+}
+.path-request-icon {
+  background: #253347;
+  border: 1px solid #35465e;
+  width: 39px;
+  height: 39px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  color: var(--blue);
+}
+.path-context { color: #a7b3c5; font-size: 12px; margin-bottom: 5px }
+.path-context strong { color: var(--blue); margin-right: 10px }
+.path-query {
+  font-size: clamp(15px,1.6cqw,19px);
+  font-weight: 560;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  max-height: 8.7em;
+  overflow-y: auto;
+}
+.path-actions { flex-direction: column; gap: 4px }
+.choose-request {
+  display: flex;
+  align-items: center;
+  position: relative;
+  padding: 7px 11px;
+  font-size: 13px;
+  background: #242832;
+  border: 1px solid #3d4451;
+  border-radius: 8px;
+  gap: 6px;
+}
+.choose-request .icon { height: 14px; width: 14px; transform: rotate(90deg) }
+.choose-request select { position: absolute; inset: 0; opacity: 0; width: 100% }
+.choose-request:hover { background: #303440 }
+.choose-request:focus-within { outline: 2px solid #fff; outline-offset: 2px }
+.path-actions .text-link, .routes .path-legend .text-link, .request-trials button {
+  background: transparent;
+  border: none;
+  font-size: 12px;
+  padding: 3px;
+}
+.path-actions .icon, .path-legend .icon, .request-trials .icon { width: 14px; height: 14px }
+.path-graph {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) 6% minmax(0,1.32fr) 6% minmax(0,1.02fr);
+  background-color: #101115;
+  background-image: radial-gradient(#272a3294 .7px, transparent .8px);
+  background-size: 15px 15px;
+  padding: 16px var(--panel-pad) 5px;
+}
+.path-lane { min-width: 0; --accent: var(--blue) }
+.path-lane.rank { --accent: var(--lilac) }
+.path-lane.actual { --accent: var(--mint) }
+.path-heading {
+  height: 44px;
+  margin-bottom: 5px;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+.path-heading > span {
+  font: 12px var(--mono);
+  color: var(--accent);
+}
+.path-heading h3 { font-size: 15px; font-weight: 590 }
+.path-heading select {
+  font-size: 12px;
+  background-color: #15171c;
+  padding-block: 5px;
+  padding-left: 9px;
+}
+.path-heading small { color: #adb2bf; font-size: 12px }
+.path-heading small, .path-heading select { margin-left: auto }
+.path-node {
+  position: relative;
+  top: 4px;
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 12px;
+  width: 100%;
+  height: 44px;
+  text-align: left;
+  background: #181a1f;
+  border: 1px solid #2e313a;
+  color: #e6e9f0;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 550;
+  min-width: 0;
+}
+.path-node > .icon { width: 15px; height: 15px; color: #a6acba }
+.path-node[aria-pressed=true] {
+  border-color: color-mix(in srgb,var(--accent) 66%,var(--panel));
+  background: color-mix(in srgb, var(--accent) 11%, var(--panel));
+  color: white;
+}
+.path-node[aria-pressed=true] .path-index, .path-node[aria-pressed=true] .icon { color: var(--accent) }
+.path-index { color: #949baa; font: 12px var(--mono) }
+.path-name { flex: 1; min-width: 0 }
+.path-links { margin-top: 49px; min-width: 0 }
+.path-links svg { display: block; overflow: visible; width: 100% }
+.path-links g { fill: none; stroke: #666f81; stroke-width: 1.2; opacity: .66 }
+.path-links .lit { stroke: #a9bafa; opacity: 1; stroke-width: 2 }
+.path-links:nth-of-type(4) .lit { stroke: var(--mint) }
+.path-empty { padding: 16px 0; font-size: 13px; color: var(--muted) }
+.fit-estimate, .route-outcome { display: inline-flex; align-items: center; gap: 6px; flex: none }
+.fit-estimate svg { width: clamp(58px,7cqw,80px); color: #f7ca74 }
+.fit-estimate small { color: #dcdde2; font-weight: 450; font-size: 11px; min-width: 28px; text-align: right }
+.fit-missing, .match-hint { font-size: 12px; color: #aab0bd; font-weight: 450 }
+.route-outcome {
+  font-size: 12px;
+  color: #b9bfca;
+  font-weight: 500;
+}
+.route-outcome::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.route-outcome[data-result=success] { color: var(--mint) }
+.route-outcome[data-result=partial] { color: #f8c483 }
+.route-outcome[data-result=failure] { color: #ff979f }
+.path-legend {
+  background: #101115;
+  padding: 6px var(--panel-pad) 15px;
+  color: #a1a7b2;
+  font-size: 12px;
+}
+.routes .path-legend .text-link { color: #c5d5ea }
+.path-legend button[aria-expanded=true] .icon { transform: rotate(-90deg) }
+.request-trials {
+  padding: 9px var(--panel-pad);
+  color: var(--lilac);
+  background: #191721;
+  border-block: 1px solid #302a40;
+  font-size: 13px;
+  gap: 7px;
+}
+.request-trials button { color: #eeeaf6; gap: 9px; overflow-wrap: anywhere; flex-wrap: wrap }
+.trial-badge {
+  padding: 2px 7px;
+  font-size: 11.5px;
+  color: #cfbaff;
+  background: #322947;
+  font-weight: 500;
+  border-radius: 5px;
+  flex: none;
+}
+.trial-badge[data-status=running], .trial-badge[data-status=completed] { color: #99eacf; background: #1c372f }
+.trial-badge[data-status=declined], .trial-badge[data-status=deferred] { color: #c5c8d2; background: #2a2d35 }
+.path-verdict { padding: 19px var(--panel-pad) 23px; border-top: 1px solid var(--line) }
+.request-trials + div .path-verdict { border: 0 }
+.verdict-title { margin-bottom: 14px; gap: 8px }
+.verdict-title > b, .verdict-title .inspect-choice { font-size: 17px; font-weight: 600 }
+.verdict-title .inspect-choice {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.inspect-choice .icon { width: 14px; height: 14px; margin-left: 5px; color: var(--muted) }
+.inspect-choice:hover { text-decoration: underline }
+.verdict-title > .icon { color: var(--blue) }
+.verdict-title .meta { font-size: 12px }
+.verdict-title .user-rating { margin-left: auto }
+.verdict-body { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 22px }
+.explanation + .explanation { border-left: 1px solid var(--line); padding-left: 22px }
+.explanation h4 { font-size: 13px; color: var(--lilac); margin: 0 0 7px; font-weight: 550 }
+.explanation.observed h4 { color: var(--mint) }
+.explanation .source-link { border: 0; padding: 0; background: transparent; color: var(--blue); font-size: 12px; gap: 3px }
+.source-link .icon { width: 13px; height: 13px }
+.explanation.lesson h4 { color: var(--blue) }
+.explanation p {
+  font-size: 13px;
+  line-height: 1.65;
+  color: #d2d6df;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.explanation p.meta { color: var(--muted) }
+.explanation small, .actual-caption { font-size: 12px; color: var(--muted) }
+.explanation p + p, .explanation p + small, .actual-caption + p { display: block; margin-top: 7px }
+.path-discovery { margin-top: 14px; color: #ffce89; font-size: 12px }
+#experiments { margin-top: 22px }
+#experiments .section-head { margin-bottom: 12px }
+#experiments .meta { font-size: 12px }
+.trial-tabs { margin-bottom: 12px }
+.trial-entry { border-top: 1px solid var(--line); padding-block: 16px; font-size: 13px }
+.trial-entry:last-child { padding-bottom: 0 }
+.trial-entry small { color: var(--muted); font-size: 12px; margin-left: auto }
+.trial-entry button.route-switch {
+  display: inline;
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  margin-block: 8px;
+  color: #c5dafa;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+.trial-entry .route-switch .icon { vertical-align: middle; margin-left: 4px; height: 15px; width: 15px }
+.trial-entry p { color: #b5bac6; margin-bottom: 5px }
+.trial-entry summary { font-size: 12px; color: #c1c6d1; padding-top: 6px }
+.trial-entry ol { padding-left: 24px; color: var(--muted) }
+@container route (max-width: 940px) {
+  .path-graph { grid-template-columns: minmax(0,1fr) 4% minmax(0,1.32fr) 4% minmax(0,1.07fr) }
+  .path-heading { gap: 5px }
+  .path-node { padding-inline: 8px; gap: 6px }
+  .path-heading h3 { font-size: 13px }
+  .path-types button { padding-inline: 8px }
+  .path-types .icon { display: none }
+  .verdict-body { gap: 14px }
+  .explanation + .explanation { padding-left: 14px }
+}
+@container route (max-width: 760px) {
+  .path-graph, .verdict-body { display: block }
+  .path-links { display: none }
+  .path-heading { gap: 7px; margin-bottom: 0 }
+  .path-heading h3 { font-size: 15px }
+  .path-heading::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent) }
+  .path-lane + .path-links + .path-lane { margin-top: 10px }
+  .path-node { padding-inline: 12px; margin-bottom: 5px; height: 40px; top: 0; gap: 10px }
+  .fit-estimate svg { width: 70px }
+  .path-input { grid-template-columns: minmax(0,1fr); gap: 12px }
+  .path-request-icon { display: none }
+  .path-actions { flex-direction: row; justify-content: space-between }
+  .path-query { max-height: 6em }
+  .verdict-title .user-rating { margin-left: 0 }
+  .explanation + .explanation { padding: 0; border: 0; margin-top: 16px }
+  .trial-entry small { margin-left: 0 }
+  .path-top button { padding: 7px 9px }
+  .path-top .actions { gap: 6px }
+  .path-types, .trial-tabs { gap: 3px }
+  .path-types button, .trial-tabs button { padding: 6px 8px; font-size: 12px }
+  .path-legend { gap: 4px; padding-top: 8px }
+}
+@container route (max-width: 390px) {
+  .path-heading h3 { font-size: 14px }
+  .path-node { padding-inline: 8px; gap: 6px }
+  .fit-estimate svg { width: 59px }
+  .path-context { font-size: 11px }
+  .path-top .actions { flex-wrap: wrap }
+  .request-trials button { text-align: left }
+}

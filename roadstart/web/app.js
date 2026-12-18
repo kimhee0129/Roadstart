@@ -7,6 +7,7 @@ import { decision, selectRanking } from "./decision.js";
 import { language, setLanguage, t, number } from "./i18n.js";
 import { showTool } from "./tool-detail.js";
 import { workflowEditor, bindWorkflowEditor } from "./flow.js";
+import { routeLink, demoPath } from "./route.js";
 import { analytics } from "./analytics.js";
 import {
   api,
@@ -39,6 +40,7 @@ document.querySelector(".skip").addEventListener("click", (event) => {
   document.querySelector("#main").focus();
 });
 const view = () =>
+  location.hash === "#demo" ? "analytics" :
   Object.hasOwn(pages, location.hash.slice(1))
     ? location.hash.slice(1)
     : "overview";
@@ -152,7 +154,7 @@ function responseBox() {
     return `<div class="results message error" role="alert">${esc(recommendError)}</div>`;
   if (!lastAnswer) return "";
   return `<section class="results panel block"><div class="section-head"><h2>${t("results")}</h2><span class="type">${lastAnswer.mode === "empty" ? t("noMatches") : "Hydrogen"}</span></div>
-  <p class="meta">${esc(lastAnswer.query)}</p>${lastAnswer.warning ? `<p class="message">${esc(lastAnswer.warning)}</p>` : ""}${decision(lastAnswer, true)}</section>`;
+  <p class="meta">${esc(lastAnswer.query)}</p>${routeLink(lastAnswer)}${lastAnswer.warning ? `<p class="message">${esc(lastAnswer.warning)}</p>` : ""}${decision(lastAnswer, true)}</section>`;
 }
 async function overview() {
   const data = await api("overview?insights=true");
@@ -528,7 +530,7 @@ async function render() {
   }
   content.setAttribute("aria-busy", "true");
   try {
-    const html = await screens[current]();
+    const html = location.hash === "#demo" ? demoPath() : await screens[current]();
     if (seq === ticket) {
       content.innerHTML = html;
       const billing = document.querySelector("#key-cost");
@@ -564,6 +566,7 @@ async function showSession(id, target) {
     return `<details class="session-decision" ${i === 0 ? "open" : ""}>
       <summary>${esc(heading)}${r.mode === "local" ? " · " + t("localSearch") : ""}</summary>
       ${r.updated ? `<div class="meta">${date(r.updated)}${old ? " · " + t("noTrace") : ""}</div>` : ""}
+      ${view() === "analytics" ? "" : routeLink({ ...r, session_id: id })}
       ${workflowEditor(r, id)}
       ${decision(r)}
       ${linked.length ? `<h3 class="spacer">${t("evaluations")}</h3>${linked.map((n) => noteCard(n, false)).join("")}` : ""}
