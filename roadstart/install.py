@@ -11,7 +11,7 @@ from .config import data_dir
 
 START = f"<!-- Roadstart {__version__} managed -->"
 START_PATTERN = (
-    r"<!-- Roadstart (?:0\.1\.\d+|" + re.escape(__version__) + r") managed -->"
+    r"<!-- Roadstart (?:0\.[12]\.\d+|" + re.escape(__version__) + r") managed -->"
 )
 END = "<!-- End Roadstart -->"
 MARK = "<!-- Installed by Roadstart -->"

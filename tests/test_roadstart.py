@@ -955,11 +955,12 @@ def test_install_roundtrip_and_user_file_conflict(tmp_path, monkeypatch):
     assert skill.read_text() == "user-owned"
 
 
-def test_existing_managed_block_upgrades_in_place(tmp_path, monkeypatch):
+@pytest.mark.parametrize("version", ["0.1.0", "0.2.0"])
+def test_existing_managed_block_upgrades_in_place(tmp_path, monkeypatch, version):
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
     path = tmp_path / "AGENTS.md"
     path.write_text(
-        "before\n\n<!-- Roadstart 0.1.0 managed -->\nlegacy\n<!-- End Roadstart -->\nafter",
+        f"before\n\n<!-- Roadstart {version} managed -->\nlegacy\n<!-- End Roadstart -->\nafter",
         encoding="utf8",
     )
     install.run("install")
