@@ -4,11 +4,13 @@ import json
 import os
 import sys
 from pathlib import Path
+from typing import get_args
 from urllib.parse import quote
 
 import httpx
 
 from . import __version__, config
+from .trials import Decision
 
 KINDS = ("cli", "mcp", "skill", "plugin")
 
@@ -107,6 +109,20 @@ def parser():
     )
     use.add_argument("--trial", action="store_true", help="Use was an approved trial")
     use.add_argument("--notes", default="")
+    commands.add_parser(
+        "trials", help="Review trial suggestions, decisions and results"
+    )
+    trial = commands.add_parser(
+        "trial", help="Record a trial decision or step. Does not run the tool."
+    )
+    trial.add_argument("tool_id")
+    trial.add_argument(
+        "--status",
+        required=True,
+        choices=get_args(Decision),
+        help="Record approved only after explicit user agreement",
+    )
+    trial.add_argument("--notes", default="")
     use.add_argument(
         "--applied",
         dest="applied_ids",
@@ -134,18 +150,19 @@ def parser():
         default=None,
         help="Reviewed this partial or failed use and found no reusable lesson",
     )
-    for command in (recommend, evaluate, use):
+    for command in (recommend, evaluate, use, trial):
         command.add_argument(
             "--task",
             dest="task_id",
-            required=command is use,
+            required=command in (use, trial),
             help="Reuse the same ID for one task, including retries",
         )
         command.add_argument(
             "--session",
             default=os.getenv("CODEX_THREAD_ID") or os.getenv("CODEX_SESSION_ID"),
         )
-        command.add_argument("--project", default=Path.cwd().name)
+        if command is not trial:
+            command.add_argument("--project", default=Path.cwd().name)
     settings = commands.add_parser("settings")
     settings.add_argument("--chat-model")
     settings.add_argument("--embed-model")
@@ -165,6 +182,7 @@ def endpoint(args):
         "sessions": "sessions",
         "evaluations": "evaluations",
         "stats": "stats",
+        "trials": "trials",
     }
     if cmd in reads:
         return "GET", reads[cmd], None
@@ -220,6 +238,18 @@ def endpoint(args):
         return ("PATCH", "settings", data) if data else ("GET", "settings", None)
     if not args.session:
         raise ValueError("Codex 채팅 밖에서는 --session ID를 지정해 주세요.")
+    if cmd == "trial":
+        return (
+            "POST",
+            "trials",
+            {
+                "session_id": args.session,
+                "task_id": args.task_id,
+                "tool_id": args.tool_id,
+                "status": args.status,
+                "notes": args.notes,
+            },
+        )
     common = {"session_id": args.session, "project": args.project}
     if args.task_id:
         common["task_id"] = args.task_id

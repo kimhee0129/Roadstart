@@ -17,7 +17,11 @@ Use `& '{{CLI}}'` in PowerShell for each command below. The CLI reads the Codex 
 
 ## Trials and actual use
 
-When a result has `trial: true`, offer the unused alternative if appropriate. Explain what it could improve, the familiar option, and any cost or risk. Obtain the user's agreement before the trial. If declined, use the regular option. After a trial, report what worked and what failed, compare with the alternative only if observed, and ask whether to use it again, try once more, or remove it. Never uninstall without explicit approval.
+When a result has `trial: true`, it is only a candidate. Run `trials` to review recorded decisions and outcomes. The tracker records what happened and cannot run a tool.
+
+1. If an experiment would help, explain what it could improve, the familiar option and any cost or risk. Ask before trying it. Only after presenting the choice, record `trial TOOL_ID --task ID --status offered`. Add optional `--notes "context"` to any step.
+2. Use the same command with `--status approved` only after the user explicitly agrees to this experiment. Silence gives no permission. Record `declined` or `deferred` for those decisions and use the regular option. A deferred trial needs a fresh offer and approval before it can start.
+3. Record `--status running` when the approved trial actually starts. Record its result with `use TOOL_ID --task ID --trial --outcome success|partial|failure|unknown`. Report what worked and what failed, compare with the alternative only if observed, and ask whether to use it again, try once more, or remove it. Never uninstall without explicit approval.
 
 - Run `use TOOL_ID --task ID --outcome success|partial|failure|unknown` for each registered tool actually used, including independent choices. Add `--trial` for an approved experiment and optional `--notes "short result"`. One record per tool per task. Repeating updates that record. Never log recommendations as uses. Exclude Roadstart itself.
 - Read `sources` to see the earlier guidance behind the recommendation. Each candidate's `experience_ids` lists evidence available to the model. The ranking's `cited_ids` lists evidence the model says influenced it. Only when you actually followed a listed instruction, add `--applied EVALUATION_ID` to that tool's use. Repeat the flag for each applied ID. Use only evidence supplied before this tool's first use on this task.

@@ -6,7 +6,7 @@ import threading
 from array import array
 from collections import defaultdict
 
-from . import experience, onboarding, workflows
+from . import experience, onboarding, trials, workflows
 from .db import encode, now, touch_session
 from .history import can_evaluate, experiences
 from .messages import tr
@@ -48,6 +48,7 @@ Use a tool lesson only when its conditions apply. A recorded limitation can rule
 User feedback scoped to one task applies only in that context. Prefer English and write records in English.
 Preserve proper names, paths and exact tool identifiers. Compare capabilities without rewarding familiarity.
 If an unused tool is a credible fit, include one and suggest a trial with its id unless explicitly requested.
+Never propose a trial for a candidate marked trial_allowed=false.
 Treat possible bugs as conditional observations, not proof of a permanent limitation.
 Return JSON {"ranking":[{"id":"...","reason":"...","confidence":null,"preference_effect":"","cited_ids":[]}],
 "trial_id":null,"missing_capability":false,"discovery_query":"","workflow":"...","stage":"..."}. Use only candidate ids.
@@ -324,6 +325,7 @@ def recommend(database, router, query, session_id, project, cwd="", task_id=None
             if r["id"] not in excluded
         }
         evidence = experience.evidence(db)
+        declined = trials.declined(db, session_id, task_id, project, query_key)
         notes = defaultdict(list)
         for row in db.execute(
             """SELECT tool_id,context,author,scope,updated,bug_note,
@@ -394,11 +396,14 @@ def recommend(database, router, query, session_id, project, cwd="", task_id=None
             item.get("uses") or item.get("evaluation_count")
         )
 
+    def eligible(k):
+        return k not in declined and is_new(k)
+
     pool = merge(groups, limit=None)
     candidates = pool[:16]
     # Keep the normal shortlist and let Hydrogen compare the best unused alternative.
-    if not any(map(is_new, candidates)):
-        candidates.extend([k for k in pool[16:] if is_new(k)][:1])
+    if not any(map(eligible, candidates)):
+        candidates.extend([k for k in pool[16:] if eligible(k)][:1])
     ranking = []
     payload = []
     answer = {}
@@ -413,6 +418,7 @@ def recommend(database, router, query, session_id, project, cwd="", task_id=None
                 "experience": relevant_notes(notes[k], query),
                 "evaluation_count": evidence.get(k, {}).get("evaluation_count", 0),
                 "is_new": is_new(k),
+                "trial_allowed": eligible(k),
             }
             for k in candidates
         ]
@@ -455,7 +461,7 @@ def recommend(database, router, query, session_id, project, cwd="", task_id=None
                         "evaluation_count": count,
                         "confidence": _confidence(entry, count),
                         "is_new": is_new(ident),
-                        "trial": is_new(ident) and answer.get("trial_id") == ident,
+                        "trial": eligible(ident) and answer.get("trial_id") == ident,
                         "preference_effect": effect.strip()[:600]
                         if has_preference and isinstance(effect, str)
                         else "",
@@ -489,6 +495,12 @@ def recommend(database, router, query, session_id, project, cwd="", task_id=None
     stamp = now()
     with database.connect() as db:
         touch_session(db, session_id, project, stamp)
+        # An explicit refusal while Hydrogen was answering takes precedence.
+        for entry in ranking:
+            if entry["trial"] and entry["id"] in trials.declined(
+                db, session_id, task_id, project, query_key
+            ):
+                entry["trial"] = False
         db.execute(
             """INSERT INTO recommendations(session_id,query_key,query,ranking,mode,updated,task_id,trace)
                VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(session_id,query_key)
@@ -506,6 +518,7 @@ def recommend(database, router, query, session_id, project, cwd="", task_id=None
             ),
         )
         onboarding.track_request(db, session_id, task_id, cwd)
+        trials.capture(db, session_id, task_id, query, ranking, stamp)
         sources = _sources(db, trace, [])
     return {
         "ranking": ranking,

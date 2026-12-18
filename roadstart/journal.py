@@ -93,18 +93,30 @@ def highlights(db):
     suggestions = []
     seen = set()
     for row in db.execute("""
-        SELECT r.session_id,r.task_id,r.query,s.project,t.id,t.name,
-               json_extract(j.value,'$.reason') AS reason
-        FROM recommendations r JOIN sessions s ON s.id=r.session_id
-        JOIN json_each(r.ranking) j JOIN tools t ON t.id=json_extract(j.value,'$.id')
-        WHERE r.task_id<>'' AND json_extract(j.value,'$.trial')=1
-          AND NOT EXISTS (SELECT 1 FROM tool_uses u WHERE u.tool_id=t.id)
+        SELECT c.session_id,c.task_id,c.query,s.project,t.id,t.name,c.reason,
+               e.status AS trial_status,
+               EXISTS (SELECT 1 FROM recommendations r JOIN json_each(r.ranking) j
+                       WHERE r.session_id=c.session_id AND r.task_id=c.task_id
+                       AND json_extract(j.value,'$.id')=t.id
+                       AND json_extract(j.value,'$.trial')=1) AS current_pick
+        FROM trial_candidates c JOIN sessions s ON s.id=c.session_id
+        JOIN tools t ON t.id=c.tool_id
+        LEFT JOIN trial_events e ON e.id=(
+            SELECT max(id) FROM trial_events
+            WHERE session_id=c.session_id AND task_id=c.task_id AND tool_id=c.tool_id)
+        WHERE NOT EXISTS (SELECT 1 FROM tool_uses u WHERE u.tool_id=t.id)
           AND NOT EXISTS (SELECT 1 FROM evaluations e WHERE e.tool_id=t.id AND e.author='agent')
-        ORDER BY r.updated DESC,r.rowid DESC
+        ORDER BY coalesce(e.created,c.created) DESC,c.rowid DESC
     """):
         if row["id"] not in seen and can_evaluate(row["id"]):
             seen.add(row["id"])
-            suggestions.append(dict(row))
+            suggestion = dict(row)
+            if not suggestion.pop("current_pick") or suggestion.pop("trial_status") in {
+                "declined",
+                "deferred",
+            }:
+                continue
+            suggestions.append(suggestion)
             if len(suggestions) == 3:
                 break
 

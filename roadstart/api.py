@@ -21,6 +21,7 @@ from . import (
     journal,
     management,
     onboarding,
+    trials,
     workflows,
 )
 from .codex import CodexError
@@ -72,6 +73,16 @@ class Use(SessionInput):
     resolved_by: Short | None = None
     linked_id: EvidenceID | None = None
     no_lesson: bool = False
+    notes: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] = (
+        ""
+    )
+
+
+class Trial(Input):
+    session_id: Short
+    task_id: Short
+    tool_id: Short
+    status: trials.Decision
     notes: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] = (
         ""
     )
@@ -421,6 +432,14 @@ def create_app(database=None, router_factory=Router):
     @app.post("/api/use")
     def record_usage(payload: Use):
         return experience.record_use(database, **payload.model_dump())
+
+    @app.get("/api/trials")
+    def list_trials():
+        return trials.tracker(database)
+
+    @app.post("/api/trials")
+    def record_trial(payload: Trial):
+        return trials.record(database, **payload.model_dump())
 
     @app.get("/api/stats")
     def usage_stats():

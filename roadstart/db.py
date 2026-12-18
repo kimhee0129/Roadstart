@@ -75,7 +75,7 @@ CREATE TABLE IF NOT EXISTS usage (
 
 class Database:
     def __init__(self, path: Path | None = None):
-        from . import experience, management
+        from . import experience, management, trials
 
         self.path = path or data_dir() / "roadstart.sqlite3"
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -110,6 +110,7 @@ class Database:
                 )
             management.initialize(db)
             experience.initialize(db)
+            trials.initialize(db)
 
     @contextmanager
     def connect(self):
