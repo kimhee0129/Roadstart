@@ -2,15 +2,31 @@
 
 import json
 
+from . import workflows
 from .history import can_evaluate
+
+
+def manual_workflows(db, session_id=None):
+    query = "SELECT session_id,task_id,key,stage FROM task_workflow_overrides"
+    rows = (
+        db.execute(query + " WHERE session_id=?", (session_id,))
+        if session_id is not None
+        else db.execute(query)
+    )
+    return {
+        (session, task): {"key": key, "stage": stage, "origin": "manual"}
+        for session, task, key, stage in rows
+        if task and workflows.valid(key, stage)
+    }
 
 
 def tasks(db, limit=-1):
     """Include use-only tasks. Legacy requests without task IDs remain distinct."""
+    overrides = manual_workflows(db)
     rows = db.execute(
         """
         WITH recorded AS (
-            SELECT session_id,task_id,max(u.updated) AS last_use,
+            SELECT session_id,task_id,min(u.created) AS first_use,max(u.updated) AS last_use,
                 json_group_array(json_object('tool_id',u.tool_id,'name',coalesce(t.name,u.tool_id),
                     'outcome',u.outcome,'trial',u.trial,'recommended',u.recommended,
                     'supplied',json_array_length(u.experience_ids)>0,
@@ -19,14 +35,15 @@ def tasks(db, limit=-1):
             FROM (SELECT * FROM tool_uses ORDER BY created,rowid) u
             LEFT JOIN tools t ON t.id=u.tool_id GROUP BY session_id,task_id
         ), requests AS (
-            SELECT session_id,task_id,r.query,r.ranking,r.mode,uses,
+            SELECT session_id,task_id,r.query,r.ranking,r.mode,uses,first_use,
+                json_object('workflow',json_extract(r.trace,'$.workflow')) AS label,
                 json_extract(r.trace,'$.discover') AS discover,
                 EXISTS(SELECT 1 FROM json_each(r.trace,'$.candidates')
                        WHERE json_array_length(value,'$.experience_ids')>0) AS supplied,
                 max(r.updated,coalesce(last_use,'')) AS updated
             FROM recommendations r LEFT JOIN recorded USING(session_id,task_id)
             UNION ALL
-            SELECT session_id,task_id,'','[]',NULL,uses,NULL,0,last_use FROM recorded
+            SELECT session_id,task_id,'','[]',NULL,uses,first_use,NULL,NULL,0,last_use FROM recorded
             WHERE NOT EXISTS (SELECT 1 FROM recommendations r
                 WHERE r.session_id=recorded.session_id AND r.task_id=recorded.task_id)
         )
@@ -38,6 +55,10 @@ def tasks(db, limit=-1):
     result = []
     for row in rows:
         task = dict(row)
+        label = task.pop("label")
+        task["workflow"] = overrides.get((task["session_id"], task["task_id"])) or (
+            workflows.classify(task["query"], json.loads(label) if label else None)
+        )
         ranking = json.loads(task.pop("ranking"))
         task["picks"] = [
             {"id": item["id"], "name": item.get("name") or item["id"]}

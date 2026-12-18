@@ -6,6 +6,7 @@ import { drawHorizon } from "./horizon.js";
 import { decision, selectRanking } from "./decision.js";
 import { language, setLanguage, t, number } from "./i18n.js";
 import { showTool } from "./tool-detail.js";
+import { workflowEditor, bindWorkflowEditor } from "./flow.js";
 import { analytics } from "./analytics.js";
 import {
   api,
@@ -563,6 +564,7 @@ async function showSession(id, target) {
     return `<details class="session-decision" ${i === 0 ? "open" : ""}>
       <summary>${esc(heading)}${r.mode === "local" ? " · " + t("localSearch") : ""}</summary>
       ${r.updated ? `<div class="meta">${date(r.updated)}${old ? " · " + t("noTrace") : ""}</div>` : ""}
+      ${workflowEditor(r, id)}
       ${decision(r)}
       ${linked.length ? `<h3 class="spacer">${t("evaluations")}</h3>${linked.map((n) => noteCard(n, false)).join("")}` : ""}
     </details>`;
@@ -580,6 +582,10 @@ async function showSession(id, target) {
   }
   document.querySelector("#close-dialog").focus({ preventScroll: true });
 }
+bindWorkflowEditor(async (id, task, editor) => {
+  await render();
+  if (editor.isConnected) await showSession(id, { task });
+});
 function confirmAction(title, description, action, id) {
   modal(
     title,

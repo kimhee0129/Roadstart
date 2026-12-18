@@ -53,6 +53,11 @@ CREATE TABLE IF NOT EXISTS task_workspaces (
     ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS task_workspaces_cwd ON task_workspaces(cwd);
+CREATE TABLE IF NOT EXISTS task_workflow_overrides (
+    session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    task_id TEXT NOT NULL, key TEXT NOT NULL, stage TEXT NOT NULL,
+    PRIMARY KEY(session_id,task_id)
+);
 CREATE TABLE IF NOT EXISTS evaluations (
     id INTEGER PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
     tool_id TEXT NOT NULL, context TEXT NOT NULL, author TEXT NOT NULL, scope TEXT NOT NULL,

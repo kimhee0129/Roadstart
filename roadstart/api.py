@@ -21,6 +21,7 @@ from . import (
     journal,
     management,
     onboarding,
+    workflows,
 )
 from .codex import CodexError
 from .db import Database
@@ -50,6 +51,13 @@ class Query(SessionInput):
     query: Text
     cwd: str = ""
     task_id: Short | None = None
+
+
+class WorkflowEdit(Input):
+    session_id: Short
+    task_id: Short
+    key: Short | Literal[""]
+    stage: Short | Literal[""]
 
 
 EvidenceID = Annotated[int, Field(strict=True, gt=0, le=2**63 - 1)]
@@ -374,6 +382,41 @@ def create_app(database=None, router_factory=Router):
     def task_list():
         with database.connect() as db:
             return journal.tasks(db)
+
+    @app.patch("/api/tasks/workflow")
+    def edit_workflow(payload: WorkflowEdit):
+        if (payload.key or payload.stage) and not workflows.valid(
+            payload.key, payload.stage
+        ):
+            raise ValueError(
+                tr(
+                    "작업 유형과 해당 유형의 단계를 함께 선택해 주세요.",
+                    "Choose a task type and a stage that belongs to that type.",
+                )
+            )
+        identity = (payload.session_id, payload.task_id)
+        with database.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute(
+                """SELECT 1 FROM recommendations WHERE session_id=? AND task_id=?
+                   UNION ALL
+                   SELECT 1 FROM tool_uses WHERE session_id=? AND task_id=? LIMIT 1""",
+                identity + identity,
+            ).fetchone():
+                raise KeyError(payload.task_id)
+            if payload.key:
+                db.execute(
+                    """INSERT INTO task_workflow_overrides(session_id,task_id,key,stage)
+                       VALUES (?,?,?,?) ON CONFLICT(session_id,task_id)
+                       DO UPDATE SET key=excluded.key,stage=excluded.stage""",
+                    (*identity, payload.key, payload.stage),
+                )
+            else:
+                db.execute(
+                    "DELETE FROM task_workflow_overrides WHERE session_id=? AND task_id=?",
+                    identity,
+                )
+        return {"updated": True}
 
     @app.post("/api/use")
     def record_usage(payload: Use):

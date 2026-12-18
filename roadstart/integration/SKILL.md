@@ -13,6 +13,7 @@ Use `& '{{CLI}}'` in PowerShell for each command below. The CLI reads the Codex 
 2. Describe the user's desired result independently of familiar tools and past choices. Name a tool when required by the user, existing assets, or a real dependency. For example, ask for "Find where the invoice total is computed in this repository" instead of prescribing a search command.
 3. Consider the ranked reasons, actual task fit, preferences, and tool availability. Codex makes the choice and verifies the result. Reuse the recommendation for repeated work. If a missing or stale catalog entry matters, refresh it and retry once with the same ID. The service requires embeddings and Hydrogen. If it fails, briefly report the cause or retry time and proceed using independent judgment.
 4. A null confidence means insufficient evidence. Three distinct task evaluations are required for a numerical estimate. An unknown score alone is not a reason to search externally.
+5. Lead with the main deliverable so work can be grouped by intent. For example, "Plan the inventory feature" and "Implement the inventory feature" belong to different workflows even if you use the same tool. Roadstart reports the workflow, stage and source in `trace.workflow`. Keep incidental checks in the same task. Never split a request just to populate statistics.
 
 ## Trials and actual use
 

@@ -101,8 +101,8 @@ const strings = {
   evaluationSummary: ["평가 {0}건", "Evaluations ({0})"],
   analytics: ["통계", "Analytics"],
   analyticsIntro: [
-    "도구 사용 기록과 추천 채택 결과를 확인하세요.",
-    "Explore recorded tool use and recommendation adoption.",
+    "어떤 일을 할 때 어떤 도구를 썼는지 살펴보세요.",
+    "Explore the tools behind each task and see how they worked out.",
   ],
   recordedUses: ["사용 기록", "Recorded uses"],
   trialUses: ["시험 사용", "Trials"],
@@ -120,7 +120,7 @@ const strings = {
     "같은 세션의 한 작업에서 같은 도구를 반복 사용해도 한 건으로 집계합니다.",
     "Each tool counts once per task in a session.",
   ],
-  byCategory: ["카테고리별 사용", "Uses by category"],
+  byCategory: ["카탈로그 태그별 사용", "Uses by catalog tag"],
   overlap: [
     "여러 카테고리에 속한 도구는 각각 집계합니다.",
     "Tools may count toward multiple categories.",

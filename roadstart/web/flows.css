@@ -1,3 +1,23 @@
+.work-edit {
+  margin-block: 12px;
+  background: #16191f;
+  color: #d1daeb;
+  font-size: 13px;
+  border-radius: 8px;
+  padding: 12px;
+}
+.work-edit summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: center;
+}
+.work-edit summary small { color: var(--muted); font-size: 12px }
+.work-edit summary span { margin-left: auto; color: #a6caff }
+.work-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(155px,100%),1fr)); gap: 12px; margin-block: 12px }
+.work-fields select { display: block; width: 100%; margin-top: 4px }
+.work-error { color: #ffb4b3 }
+.work-error:empty { display: none }
 .learning-grid {
   display: grid;
   grid-template-columns: minmax(0,1.4fr) minmax(0,1fr);
