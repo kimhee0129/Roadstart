@@ -9,14 +9,17 @@ from .router import ProviderError
 
 
 def initialize(db):
-    # The old table's inline UNIQUE constraint included the prose context. Rebuild
-    # it once to allow two tasks with identical wording and preserve every old ID.
-    if "task_id" not in {
-        r["name"] for r in db.execute("PRAGMA table_info(evaluations)")
-    }:
+    # Trace IDs outlive the source. A new evaluation must never inherit a
+    # forgotten one's ID, even when the last row was deleted. This also replaces
+    # the pre-task schema's inline UNIQUE constraint, retaining every old row.
+    schema = db.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='evaluations'"
+    ).fetchone()[0]
+    columns = {r["name"] for r in db.execute("PRAGMA table_info(evaluations)")}
+    if "task_id" not in columns or "AUTOINCREMENT" not in schema.upper():
         db.execute("""
             CREATE TABLE evaluations_v2 (
-                id INTEGER PRIMARY KEY,
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
                 session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
                 tool_id TEXT NOT NULL, context TEXT NOT NULL, author TEXT NOT NULL,
                 scope TEXT NOT NULL, feedback TEXT NOT NULL, updated TEXT NOT NULL,
@@ -24,12 +27,14 @@ def initialize(db):
                 task_id TEXT NOT NULL DEFAULT '', bug_note TEXT NOT NULL DEFAULT ''
             )
         """)
-        db.execute("""
-            INSERT INTO evaluations_v2
-                (id,session_id,tool_id,context,author,scope,feedback,updated,guidance,original_feedback)
-            SELECT id,session_id,tool_id,context,author,scope,feedback,updated,guidance,original_feedback
-            FROM evaluations
-        """)
+        kept = ",".join(
+            r["name"]
+            for r in db.execute("PRAGMA table_info(evaluations_v2)")
+            if r["name"] in columns
+        )
+        db.execute(
+            f"INSERT INTO evaluations_v2 ({kept}) SELECT {kept} FROM evaluations"
+        )
         db.execute("DROP TABLE evaluations")
         db.execute("ALTER TABLE evaluations_v2 RENAME TO evaluations")
         db.execute("CREATE INDEX evaluations_tool ON evaluations(tool_id,updated)")
@@ -62,6 +67,29 @@ def initialize(db):
         )
     """)
     db.execute("CREATE INDEX IF NOT EXISTS uses_tool ON tool_uses(tool_id,created)")
+    db.execute(
+        "CREATE INDEX IF NOT EXISTS recommendations_task "
+        "ON recommendations(session_id,task_id,updated DESC)"
+    )
+    use_columns = {r["name"] for r in db.execute("PRAGMA table_info(tool_uses)")}
+    for name, declaration in {
+        "experience_ids": "TEXT NOT NULL DEFAULT '[]'",
+        "cited_ids": "TEXT NOT NULL DEFAULT '[]'",
+        "applied_ids": "TEXT NOT NULL DEFAULT '[]'",
+        "resolved_by": "TEXT",
+        "linked_id": "INTEGER REFERENCES evaluations(id) ON DELETE SET NULL",
+        "no_lesson": "INTEGER NOT NULL DEFAULT 0",
+    }.items():
+        if name not in use_columns:
+            db.execute(f"ALTER TABLE tool_uses ADD COLUMN {name} {declaration}")
+    # ON DELETE SET NULL covers forgotten evaluations. An edit can also remove
+    # the lesson without removing its observation.
+    db.execute("""
+        CREATE TRIGGER IF NOT EXISTS clear_empty_lesson
+        AFTER UPDATE OF guidance,bug_note ON evaluations
+        WHEN new.author='agent' AND new.guidance='' AND new.bug_note=''
+        BEGIN UPDATE tool_uses SET linked_id=NULL WHERE linked_id=new.id; END
+    """)
     db.execute("""
         CREATE TABLE IF NOT EXISTS experience_summaries (
             tool_id TEXT PRIMARY KEY REFERENCES tools(id) ON DELETE CASCADE,
@@ -229,7 +257,82 @@ def _usage_row(row):
     item["trial"] = bool(item["trial"])
     if item["recommended"] is not None:
         item["recommended"] = bool(item["recommended"])
+    for field in ("experience_ids", "cited_ids", "applied_ids"):
+        item[field] = json.loads(item[field])
+    skipped = item.pop("no_lesson")
+    if item["outcome"] not in ("failure", "partial"):
+        item["review"] = "none"
+    elif item["evaluation_id"]:
+        item["review"] = "evaluated"
+    elif item["linked_id"]:
+        item["review"] = "linked"
+    else:
+        item["review"] = "skipped" if skipped else "pending"
     return item
+
+
+_USES = """
+    SELECT u.*,s.project,coalesce(t.name,u.tool_id) AS name,e.id AS evaluation_id,
+        (SELECT query FROM recommendations r
+         WHERE r.session_id=u.session_id AND r.task_id=u.task_id
+         ORDER BY r.updated DESC,r.rowid DESC LIMIT 1) AS query
+    FROM tool_uses u JOIN sessions s ON s.id=u.session_id
+    LEFT JOIN tools t ON t.id=u.tool_id
+    LEFT JOIN evaluations e
+      ON e.session_id=u.session_id AND e.task_id=u.task_id AND e.tool_id=u.tool_id
+      AND e.author='agent' AND (e.guidance<>'' OR e.bug_note<>'')
+"""
+
+
+def usage_rows(db, session_id=None):
+    """Derive review state from current evidence, even if it was edited or removed."""
+    if session_id is not None:
+        rows = db.execute(
+            _USES + " WHERE u.session_id=? ORDER BY u.created,u.rowid", (session_id,)
+        )
+    else:
+        rows = db.execute(_USES + " ORDER BY u.updated DESC,u.rowid DESC")
+    return [_usage_row(row) for row in rows]
+
+
+def sources(db, ids):
+    """Only resolve live guidance. Never snapshot raw notes in other chats."""
+    if not ids:
+        return []
+    return [
+        dict(row)
+        for row in db.execute(
+            """SELECT id,tool_id,session_id,task_id,scope,author,context,updated,
+                      CASE WHEN author='user' THEN feedback ELSE guidance END AS guidance,
+                      bug_note
+               FROM evaluations WHERE id IN (SELECT value FROM json_each(?))
+               AND ((author='agent' AND (guidance<>'' OR bug_note<>''))
+                    OR (author='user' AND scope='preference'))
+               ORDER BY id""",
+            (encode(sorted(ids)),),
+        )
+    ]
+
+
+def _validate_lessons(db, key, supplied, applied_ids, linked_id):
+    session_id, task_id, tool_id = key
+    requested = set(applied_ids or [])
+    if linked_id is not None:
+        requested.add(linked_id)
+    if any(type(i) is not int or i <= 0 for i in requested):
+        raise ValueError("Expected positive integer evaluation IDs.")
+    available = {
+        row["id"]: row
+        for row in sources(db, requested)
+        if row["tool_id"] == tool_id
+        and (row["session_id"], row["task_id"]) != (session_id, task_id)
+    }
+    if not requested <= available.keys():
+        raise ValueError("Select a prior evaluation for this tool.")
+    if linked_id is not None and available[linked_id]["author"] != "agent":
+        raise ValueError("Link an existing agent lesson for this tool.")
+    if not set(applied_ids or []) <= set(supplied):
+        raise ValueError("Use only IDs supplied for this tool before its first use.")
 
 
 def record_use(
@@ -242,6 +345,10 @@ def record_use(
     outcome="unknown",
     trial=False,
     notes="",
+    applied_ids=None,
+    resolved_by=None,
+    linked_id=None,
+    no_lesson=False,
 ):
     """One usage per tool/task, including alternatives not recommended by Roadstart."""
     require_evaluable(tool_id)
@@ -256,24 +363,79 @@ def record_use(
             raise ValueError("Select a registered tool.")
         stamp = now()
         touch_session(db, session_id, project, stamp)
-        rec = db.execute(
-            """SELECT ranking FROM recommendations WHERE session_id=? AND task_id=?
-               ORDER BY updated DESC,rowid DESC LIMIT 1""",
-            (session_id, task_id),
+        key = (session_id, task_id, tool_id)
+        previous = db.execute(
+            "SELECT * FROM tool_uses WHERE session_id=? AND task_id=? AND tool_id=?",
+            key,
         ).fetchone()
-        ranking = json.loads(rec[0]) if rec else []
-        recommended = any(t["id"] == tool_id for t in ranking) if ranking else None
+        # A retry can replace the ranking, but cannot retroactively supply
+        # evidence to a tool that had already been used.
+        if previous:
+            recommended = previous["recommended"]
+            supplied = json.loads(previous["experience_ids"])
+            cited = json.loads(previous["cited_ids"])
+            if outcome == "unknown":
+                outcome = previous["outcome"]
+        else:
+            rec = db.execute(
+                """SELECT ranking,trace FROM recommendations WHERE session_id=? AND task_id=?
+                   ORDER BY updated DESC,rowid DESC LIMIT 1""",
+                (session_id, task_id),
+            ).fetchone()
+            ranking = json.loads(rec["ranking"]) if rec else []
+            recommended = any(t["id"] == tool_id for t in ranking) if ranking else None
+            trace = (json.loads(rec["trace"] or "{}") or {}) if rec else {}
+            supplied = next(
+                (
+                    c.get("experience_ids", [])
+                    for c in trace.get("candidates", [])
+                    if c["id"] == tool_id
+                ),
+                [],
+            )
+            cited = next(
+                (r.get("cited_ids", []) for r in ranking if r["id"] == tool_id), []
+            )
+        if linked_id is not None and no_lesson:
+            raise ValueError("Use --link or --no-lesson, not both.")
+        _validate_lessons(db, key, supplied, applied_ids, linked_id)
+        if applied_ids is None:
+            applied_ids = json.loads(previous["applied_ids"]) if previous else []
+        if outcome in {"partial", "failure"}:
+            if previous and linked_id is None and not no_lesson:
+                linked_id, no_lesson = previous["linked_id"], previous["no_lesson"]
+            if previous and resolved_by is None:
+                resolved_by = previous["resolved_by"]
+            if resolved_by is not None and (
+                resolved_by == tool_id
+                or not db.execute(
+                    """SELECT 1 FROM tool_uses WHERE session_id=? AND task_id=?
+                       AND tool_id=? AND outcome='success'""",
+                    (session_id, task_id, resolved_by),
+                ).fetchone()
+            ):
+                raise ValueError("Record another successful tool for this task first.")
+        elif resolved_by is not None or linked_id is not None or no_lesson:
+            raise ValueError("Review only a partial or failed use.")
+        if previous and previous["outcome"] == "success" and outcome != "success":
+            db.execute(
+                """UPDATE tool_uses SET resolved_by=NULL
+                   WHERE session_id=? AND task_id=? AND resolved_by=?""",
+                key,
+            )
         # Keep the adoption decision and date as they were at first use even if
         # a later retry changes the recommendation or fills in the outcome.
-        row = db.execute(
+        db.execute(
             """INSERT INTO tool_uses(session_id,task_id,tool_id,outcome,trial,notes,
-                                     recommended,created,updated)
-               VALUES (?,?,?,?,?,?,?,?,?)
+                       recommended,created,updated,experience_ids,cited_ids,applied_ids,
+                       resolved_by,linked_id,no_lesson)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                ON CONFLICT(session_id,task_id,tool_id) DO UPDATE SET
-                 outcome=CASE WHEN excluded.outcome='unknown' THEN tool_uses.outcome ELSE excluded.outcome END,
+                 outcome=excluded.outcome,
                  trial=max(excluded.trial,tool_uses.trial),
-                 notes=coalesce(nullif(excluded.notes,''),tool_uses.notes),updated=excluded.updated
-               RETURNING *""",
+                 notes=coalesce(nullif(excluded.notes,''),tool_uses.notes),updated=excluded.updated,
+                 applied_ids=excluded.applied_ids,resolved_by=excluded.resolved_by,
+                 linked_id=excluded.linked_id,no_lesson=excluded.no_lesson""",
             (
                 session_id,
                 task_id,
@@ -284,9 +446,28 @@ def record_use(
                 recommended,
                 stamp,
                 stamp,
+                encode(supplied),
+                encode(cited),
+                encode(list(dict.fromkeys(applied_ids))),
+                resolved_by,
+                linked_id,
+                no_lesson,
             ),
+        )
+        row = db.execute(
+            _USES + " WHERE u.session_id=? AND u.task_id=? AND u.tool_id=?", key
         ).fetchone()
-    return _usage_row(row)
+        item = _usage_row(row)
+        # The CLI already knows which task it ran. Do not repeat the user's
+        # entire query for each tool in a multi-tool task.
+        item.pop("query")
+        if item["review"] == "pending":
+            item["review_hint"] = (
+                "Review the cause. Save reusable guidance with evaluate, reference an "
+                "existing lesson with --link ID, or record --no-lesson if appropriate. "
+                "Use --resolved-by TOOL_ID only for a verified workaround on this task."
+            )
+        return item
 
 
 def _ranking_comparisons(db):
@@ -353,6 +534,53 @@ def _ranking_comparisons(db):
                 }
             )
     return comparisons
+
+
+def reuse_stats(db, uses=None):
+    """Count tasks for evidence stages and tool uses for failure review."""
+    if uses is None:
+        uses = usage_rows(db)
+    stages = {key: set() for key in ("supplied", "cited", "applied", "successful")}
+    # Legacy matched_notes counts do not identify which experience was supplied.
+    for row in db.execute("""
+        SELECT session_id,task_id,
+               EXISTS(SELECT 1 FROM json_each(trace,'$.candidates')
+                      WHERE json_array_length(value,'$.experience_ids')>0) AS supplied,
+               EXISTS(SELECT 1 FROM json_each(ranking)
+                      WHERE json_array_length(value,'$.cited_ids')>0) AS cited
+        FROM recommendations WHERE task_id<>'' AND trace IS NOT NULL
+    """):
+        for stage in ("supplied", "cited"):
+            if row[stage]:
+                stages[stage].add((row["session_id"], row["task_id"]))
+    reviews = dict.fromkeys(("total", "pending", "evaluated", "linked", "skipped"), 0)
+    pending = []
+    latest = None
+    for use in uses:
+        if use["review"] != "none":
+            reviews["total"] += 1
+            reviews[use["review"]] += 1
+            if use["review"] == "pending":
+                pending.append(use)
+        key = use["session_id"], use["task_id"]
+        if use["experience_ids"]:
+            stages["supplied"].add(key)
+        if use["cited_ids"]:
+            stages["cited"].add(key)
+        if use["applied_ids"]:
+            stages["applied"].add(key)
+            if use["outcome"] == "success":
+                stages["successful"].add(key)
+            if latest is None:
+                live = sources(db, use["applied_ids"])
+                if live:
+                    latest = {**use, "source": live[0]}
+    return {
+        "reuse": {stage: len(tasks) for stage, tasks in stages.items()},
+        "reviews": reviews,
+        "pending_reviews": pending,
+        "latest_reuse": latest,
+    }
 
 
 def stats(database):
@@ -430,13 +658,8 @@ def stats(database):
             SELECT date(created) AS date,count(*) AS uses FROM tool_uses GROUP BY date ORDER BY date
         """)
         ]
-        recent = [
-            _usage_row(row)
-            for row in db.execute("""
-            SELECT u.*,s.project FROM tool_uses u JOIN sessions s ON u.session_id=s.id
-            ORDER BY u.updated DESC,u.rowid DESC LIMIT 50
-        """)
-        ]
+        usage = usage_rows(db)
+        reuse = reuse_stats(db, usage)
     return {
         "uses": sum(t["uses"] for t in tools),
         "trials": sum(t["trials"] for t in tools),
@@ -449,5 +672,6 @@ def stats(database):
         "tools": tools,
         "categories": categories,
         "daily": daily,
-        "recent": recent,
+        "recent": usage[:50],
+        **reuse,
     }

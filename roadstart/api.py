@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, PositiveInt, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt, StringConstraints
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import (
@@ -51,11 +51,18 @@ class Query(SessionInput):
     task_id: Short | None = None
 
 
+EvidenceID = Annotated[int, Field(strict=True, gt=0, le=2**63 - 1)]
+
+
 class Use(SessionInput):
     task_id: Short
     tool_id: Short
     outcome: Literal["success", "partial", "failure", "unknown"] = "unknown"
     trial: bool = False
+    applied_ids: list[EvidenceID] | None = None
+    resolved_by: Short | None = None
+    linked_id: EvidenceID | None = None
+    no_lesson: bool = False
     notes: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] = (
         ""
     )

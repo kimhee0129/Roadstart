@@ -107,6 +107,33 @@ def parser():
     )
     use.add_argument("--trial", action="store_true", help="Use was an approved trial")
     use.add_argument("--notes", default="")
+    use.add_argument(
+        "--applied",
+        dest="applied_ids",
+        action="append",
+        type=int,
+        metavar="ID",
+        help="Supplied evaluation actually followed for this tool (repeat for each ID)",
+    )
+    use.add_argument(
+        "--resolved-by",
+        metavar="TOOL_ID",
+        help="Another tool recorded as successful on this task that resolved the issue",
+    )
+    review = use.add_mutually_exclusive_group()
+    review.add_argument(
+        "--link",
+        dest="linked_id",
+        type=int,
+        metavar="ID",
+        help="An existing evaluation for this tool already covers the issue",
+    )
+    review.add_argument(
+        "--no-lesson",
+        action="store_true",
+        default=None,
+        help="Reviewed this partial or failed use and found no reusable lesson",
+    )
     for command in (recommend, evaluate, use):
         command.add_argument(
             "--task",
@@ -206,6 +233,16 @@ def endpoint(args):
                 "outcome": args.outcome,
                 "trial": args.trial,
                 "notes": args.notes,
+                **{
+                    field: getattr(args, field)
+                    for field in (
+                        "applied_ids",
+                        "resolved_by",
+                        "linked_id",
+                        "no_lesson",
+                    )
+                    if getattr(args, field) is not None
+                },
             },
         )
     if cmd == "recommend":

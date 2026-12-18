@@ -10,6 +10,10 @@ const filters = {
   discoveryList: (task) => task.discover,
   prefsList: (task) => task.preferences,
   explained: (task) => task.explained,
+  suppliedTasks: (task) => task.supplied,
+  citedTasks: (task) => task.cited,
+  appliedTasks: (task) => task.applied,
+  successfulTasks: (task) => task.successful,
 };
 
 export function taskFilter(current) {

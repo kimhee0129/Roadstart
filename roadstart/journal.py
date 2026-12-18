@@ -12,16 +12,21 @@ def tasks(db, limit=-1):
         WITH recorded AS (
             SELECT session_id,task_id,max(u.updated) AS last_use,
                 json_group_array(json_object('tool_id',u.tool_id,'name',coalesce(t.name,u.tool_id),
-                    'outcome',u.outcome,'trial',u.trial,'recommended',u.recommended)) AS uses
+                    'outcome',u.outcome,'trial',u.trial,'recommended',u.recommended,
+                    'supplied',json_array_length(u.experience_ids)>0,
+                    'cited',json_array_length(u.cited_ids)>0,
+                    'applied',json_array_length(u.applied_ids)>0)) AS uses
             FROM (SELECT * FROM tool_uses ORDER BY created,rowid) u
             LEFT JOIN tools t ON t.id=u.tool_id GROUP BY session_id,task_id
         ), requests AS (
             SELECT session_id,task_id,r.query,r.ranking,r.mode,uses,
                 json_extract(r.trace,'$.discover') AS discover,
+                EXISTS(SELECT 1 FROM json_each(r.trace,'$.candidates')
+                       WHERE json_array_length(value,'$.experience_ids')>0) AS supplied,
                 max(r.updated,coalesce(last_use,'')) AS updated
             FROM recommendations r LEFT JOIN recorded USING(session_id,task_id)
             UNION ALL
-            SELECT session_id,task_id,'','[]',NULL,uses,NULL,last_use FROM recorded
+            SELECT session_id,task_id,'','[]',NULL,uses,NULL,0,last_use FROM recorded
             WHERE NOT EXISTS (SELECT 1 FROM recommendations r
                 WHERE r.session_id=recorded.session_id AND r.task_id=recorded.task_id)
         )
@@ -48,6 +53,16 @@ def tasks(db, limit=-1):
         task["suggested"] = any(item.get("trial") for item in ranking)
         task["discover"] = bool(task["discover"])
         task["uses"] = json.loads(task["uses"] or "[]")
+        task["supplied"] = bool(task["supplied"]) or any(
+            u["supplied"] for u in task["uses"]
+        )
+        task["cited"] = any(i.get("cited_ids") for i in ranking) or any(
+            u["cited"] for u in task["uses"]
+        )
+        task["applied"] = any(u["applied"] for u in task["uses"])
+        task["successful"] = any(
+            u["applied"] and u["outcome"] == "success" for u in task["uses"]
+        )
         result.append(task)
     return result
 
@@ -95,7 +110,20 @@ def highlights(db):
         GROUP BY kind
     """)
     )
+    latest = db.execute("""
+        SELECT u.session_id,u.task_id,u.updated,u.outcome,coalesce(t.name,u.tool_id) AS name,
+               e.id,e.session_id AS original_session,e.task_id AS original_task,
+               CASE WHEN e.author='user' THEN e.feedback
+                    ELSE coalesce(nullif(e.guidance,''),e.bug_note) END AS guidance
+        FROM tool_uses u JOIN json_each(u.applied_ids) j
+        JOIN evaluations e ON e.id=j.value AND u.tool_id=e.tool_id
+        LEFT JOIN tools t ON t.id=u.tool_id
+        WHERE (e.author='agent' AND (e.guidance<>'' OR e.bug_note<>''))
+           OR (e.author='user' AND e.scope='preference')
+        ORDER BY u.updated DESC,u.rowid DESC,e.id LIMIT 1
+    """).fetchone()
     return {
+        "applied_lesson": dict(latest) if latest else None,
         "used_counts": used,
         "recent_tasks": tasks(db, 5),
         "suggestions": suggestions,

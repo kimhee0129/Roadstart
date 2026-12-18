@@ -1,6 +1,7 @@
 import { language, number, t } from "./i18n.js";
 import { empty, esc, icon, kindTag } from "./ui.js";
 import { outcomeSummary } from "./tasks.js";
+import { evidenceTrail, review } from "./learning.js";
 
 const modes = ["fusion", "vector", "keyword"];
 const copy = (ko, en) => (language === "ko" ? ko : en);
@@ -172,6 +173,7 @@ function results(uses, legacyIds) {
           <b>${t(use.outcome)}</b>
         </div>
         ${use.notes ? `<p>${esc(use.notes)}</p>` : ""}
+        ${review(use)}
         ${use.name && use.name !== use.tool_id ? `<code>${esc(use.tool_id)}</code>` : ""}
       </div>`;
     })
@@ -233,7 +235,7 @@ function discovery(trace, ranking) {
 export function decision(record, interactive = false) {
   const { ranking, trace, task_id, used_tools, uses } = record;
   const summary = `${task_id ? `<p class="meta">${t("taskId")} · ${esc(task_id)}</p>` : ""}
-    ${results(uses, used_tools)}`;
+    ${results(uses, used_tools)}${evidenceTrail(record)}`;
   if (!trace && !ranking.length && uses?.length) return summary;
   return `${summary}
     <div class="decision-layout"><div>

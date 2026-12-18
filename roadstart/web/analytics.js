@@ -1,3 +1,4 @@
+import { learning } from "./learning.js";
 import { language, number, t } from "./i18n.js";
 import { api, date, empty, esc, head, icon, kindTag } from "./ui.js";
 
@@ -353,6 +354,7 @@ export async function analytics() {
   return `${head(t("analytics"), t("analyticsIntro"))}
     <div class="usage-page">
       ${overview(data)}
+      ${learning(data)}
       ${compareRankings(data)}
       ${
         data.uses

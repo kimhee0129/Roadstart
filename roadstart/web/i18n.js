@@ -1,5 +1,9 @@
 // Static UI text only. Catalog data, user feedback and model output stay verbatim.
 const strings = {
+  suppliedTasks: ["경험 전달", "Evidence supplied"],
+  citedTasks: ["추천 근거로 인용", "Cited by Hydrogen"],
+  appliedTasks: ["Codex가 적용", "Applied by Codex"],
+  successfulTasks: ["적용 후 성공", "Successful use"],
   viewSession: ["세션 보기", "View session"],
   upgradeHistory: ["업그레이드 이력", "Upgrade history"],
   checked: ["버전 확인", "Checked"],

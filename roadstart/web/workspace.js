@@ -1,6 +1,7 @@
 import { t, number } from "./i18n.js";
 import { date, esc, icon, names, glyph } from "./ui.js";
 import { taskRow } from "./tasks.js";
+import { highlightLesson } from "./learning.js";
 
 function sparkline(values, name) {
   if (!values?.length) return "";
@@ -119,6 +120,7 @@ export function dashboard(data, sync) {
   return `<div class="overview-heading"><h2>${t("workspace")}</h2>
    <div class="actions"><span class="meta">${t("lastSync")} · ${date(data.last_sync)}</span>${sync}</div></div>
    ${snapshot(data)}
+   ${highlightLesson(data.applied_lesson)}
    <div class="split home-grid"><section class="panel block recent">
      <div class="section-head"><h2>${t("recent")}</h2><a href="#sessions" data-action="history" data-id="taskList">${t("allSessions")}${icon("arrow-right")}</a></div>
      ${data.recent_tasks.length ? data.recent_tasks.map(taskRow).join("") : `<div class="empty">${t("noHistory")}<p class="spacer"><button data-action="example">${t("localExample")}</button></p></div>`}

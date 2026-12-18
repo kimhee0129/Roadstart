@@ -48,8 +48,10 @@ User feedback scoped to one task applies only in that context. Prefer English an
 Preserve proper names, paths and exact tool identifiers. Compare capabilities without rewarding familiarity.
 If an unused tool is a credible fit, include one and suggest a trial with its id unless explicitly requested.
 Treat possible bugs as conditional observations, not proof of a permanent limitation.
-Return JSON {"ranking":[{"id":"...","reason":"...","confidence":null,"preference_effect":""}],
+Return JSON {"ranking":[{"id":"...","reason":"...","confidence":null,"preference_effect":"","cited_ids":[]}],
 "trial_id":null,"missing_capability":false,"discovery_query":""}. Use only candidate ids.
+In cited_ids list only integer experience IDs on this candidate that informed your reason.
+Describe how that lesson or preference applies. Leave the list empty if none influenced your advice.
 Give a short concrete reason for each choice with a useful command or function where available.
 Confidence is your estimated chance this tool can solve the requested task. With fewer than 3 evaluated
 tasks it MUST be null. Otherwise use an integer 0 to 100 informed by task fit and evidence.
@@ -241,6 +243,28 @@ def _confidence(entry, count):
     return score
 
 
+def _supplied(candidate):
+    return [n["id"] for n in candidate["experience"] if n.get("id") is not None]
+
+
+def _citations(entry, candidate):
+    requested = entry.get("cited_ids")
+    if not isinstance(requested, list):
+        return []
+    ids = {i for i in requested if type(i) is int}
+    return [ident for ident in _supplied(candidate) if ident in ids]
+
+
+def _sources(db, trace, uses):
+    ids = {
+        ident
+        for item in [*(trace or {}).get("candidates", []), *uses]
+        for ident in item.get("experience_ids", [])
+    }
+    ids.update(use["linked_id"] for use in uses if use.get("linked_id"))
+    return experience.sources(db, ids)
+
+
 def _rank_trace(candidates, words, values, exact, by_note, payload, ranking, answer):
     keyword_order = {k: i for i, k in enumerate(words, 1)}
     vector_order = {
@@ -271,6 +295,7 @@ def _rank_trace(candidates, words, values, exact, by_note, payload, ranking, ans
                 "fusion_rank": i,
                 "final_rank": final_order.get(k),
                 "matched_notes": len(candidate["experience"]),
+                "experience_ids": _supplied(candidate),
             }
             for i, (k, candidate) in enumerate(zip(candidates, payload, strict=True), 1)
         ],
@@ -298,12 +323,14 @@ def recommend(database, router, query, session_id, project, cwd="", task_id=None
         notes = defaultdict(list)
         for row in db.execute(
             """SELECT tool_id,context,author,scope,updated,bug_note,
+                      CASE WHEN (session_id<>? OR (task_id<>'' AND task_id<>?))
+                                AND (author='agent' OR scope='preference') THEN id END AS id,
                       CASE WHEN author='agent' THEN guidance ELSE feedback END AS feedback
                FROM evaluations
                WHERE (author='agent' AND (guidance<>'' OR bug_note<>''))
                   OR (author='user' AND (scope='preference' OR (session_id=? AND (task_id='' OR task_id=?))))
                ORDER BY updated DESC,id DESC""",
-            (session_id, task_id),
+            (session_id, task_id, session_id, task_id),
         ):
             if row["tool_id"] in tools and can_evaluate(row["tool_id"]):
                 notes[row["tool_id"]].append(dict(row))
@@ -418,6 +445,9 @@ def recommend(database, router, query, session_id, project, cwd="", task_id=None
                         "id": ident,
                         "name": tools[ident]["name"],
                         "reason": reason.strip()[:1500],
+                        "cited_ids": _citations(
+                            entry, payload[candidates.index(ident)]
+                        ),
                         "evaluation_count": count,
                         "confidence": _confidence(entry, count),
                         "is_new": is_new(ident),
@@ -470,6 +500,7 @@ def recommend(database, router, query, session_id, project, cwd="", task_id=None
                 encode(trace),
             ),
         )
+        sources = _sources(db, trace, [])
     return {
         "ranking": ranking,
         "mode": mode,
@@ -477,40 +508,48 @@ def recommend(database, router, query, session_id, project, cwd="", task_id=None
         "session_id": session_id,
         "task_id": task_id,
         "trace": trace,
+        "sources": sources,
     }
 
 
 def session_detail(database, session_id):
-    records = database.rows("SELECT * FROM sessions WHERE id=?", (session_id,))
-    if not records:
-        raise KeyError(session_id)
-    recs = database.rows(
-        "SELECT task_id,query,ranking,mode,updated,trace FROM recommendations WHERE session_id=? ORDER BY updated DESC",
-        (session_id,),
-    )
     used = defaultdict(list)
-    for row in database.rows(
-        """SELECT u.task_id,u.tool_id,coalesce(t.name,u.tool_id) AS name,
-                  u.outcome,u.trial,u.recommended,u.notes,u.created,u.updated
-           FROM tool_uses u LEFT JOIN tools t ON t.id=u.tool_id
-           WHERE u.session_id=? ORDER BY u.created,u.rowid""",
-        (session_id,),
-    ):
-        row["trial"] = bool(row["trial"])
-        if row["recommended"] is not None:
-            row["recommended"] = bool(row["recommended"])
-        used[row["task_id"]].append(row)
-    for record in recs:
-        record["ranking"] = json.loads(record["ranking"])
-        record["trace"] = json.loads(record["trace"]) if record["trace"] else None
-        record["uses"] = used.pop(record["task_id"], [])
-        record["used_tools"] = [item["tool_id"] for item in record["uses"]]
-    return {
-        **records[0],
-        "recommendations": recs,
-        "unranked_tasks": [
-            {"task_id": task_id, "uses": items, "ranking": []}
+    with database.connect() as db:
+        db.execute("BEGIN")
+        session = db.execute(
+            "SELECT * FROM sessions WHERE id=?", (session_id,)
+        ).fetchone()
+        if not session:
+            raise KeyError(session_id)
+        recs = [
+            dict(row)
+            for row in db.execute(
+                """SELECT task_id,query,ranking,mode,updated,trace
+                   FROM recommendations WHERE session_id=? ORDER BY updated DESC""",
+                (session_id,),
+            )
+        ]
+        for row in experience.usage_rows(db, session_id):
+            row.pop("query")
+            used[row["task_id"]].append(row)
+        for record in recs:
+            record["ranking"] = json.loads(record["ranking"])
+            record["trace"] = json.loads(record["trace"]) if record["trace"] else None
+            record["uses"] = used.pop(record["task_id"], [])
+            record["used_tools"] = [item["tool_id"] for item in record["uses"]]
+            record["sources"] = _sources(db, record["trace"], record["uses"])
+        unranked = [
+            {
+                "task_id": task_id,
+                "uses": items,
+                "ranking": [],
+                "sources": _sources(db, None, items),
+            }
             for task_id, items in used.items()
-        ],
+        ]
+    return {
+        **session,
+        "recommendations": recs,
+        "unranked_tasks": unranked,
         "evaluations": experiences(database, session_id),
     }
