@@ -1,4 +1,5 @@
 import { language, t, number } from "./i18n.js";
+import { savedStars } from "./ratings.js";
 import { api, date, empty, esc, icon, kindTag, modal } from "./ui.js";
 
 const label = (ko, en) => (language === "ko" ? ko : en);
@@ -71,7 +72,31 @@ function useRow(use) {
   </article>`;
 }
 
-function evidence(tool) {
+function personalRatings(tool, ratings) {
+  if (ratings === null)
+    return `<p class="meta">${label("내 평가를 불러오지 못했습니다.", "Couldn't load your ratings.")}</p>`;
+  const rows = ratings.filter((r) => r.tool_id === tool.id);
+  if (!rows.length) return "";
+  function entry({ session_id, task_id, stars, updated }) {
+    const use = tool.history.recent.find((r) =>
+      r.session_id === session_id && r.task_id === task_id);
+    const title = use?.query || `${session_id} · ${task_id}`;
+    return `<article class="tool-use">
+      <div class="tagline">${savedStars(stars)}
+        <time class="meta" datetime="${esc(updated)}">${date(updated)}</time>
+      </div>
+      <button type="button" data-action="task" data-id="${esc(session_id)}" data-task="${esc(task_id)}"
+        aria-label="${label("평가한 작업 열기", "Open rated task")} · ${esc(title)}">
+        <span>${esc(title)}</span>${icon("arrow-up-right")}</button>
+    </article>`;
+  }
+  return `<section class="personal-ratings"><h3>${label("내 평가", "My ratings")}</h3>
+    ${entry(rows[0])}
+    ${moreRecords(label("이전 별점", "Previous ratings"), rows.slice(1), entry)}
+  </section>`;
+}
+
+function evidence(tool, ratings) {
   if (!tool.history) return "";
   const { outcomes, recent } = tool.history;
   const statuses = ["success", "partial", "failure", "unknown"];
@@ -79,6 +104,7 @@ function evidence(tool) {
     <div class="section-head"><h3>${t("verifiedUses", number(tool.uses))}</h3>
     <span class="meta">${t("evaluationSummary", number(tool.evaluation_count))} · ${t("allTime")}</span></div>
     ${tool.uses ? `<dl class="tool-results">${statuses.map((key) => `<div><dt>${t(key)}</dt><dd>${number(outcomes[key] || 0)}</dd></div>`).join("")}</dl>` : `<p class="meta">${t("howToTrack")}</p>`}
+    ${personalRatings(tool, ratings)}
     ${guidance(tool)}
     ${
       recent.length
@@ -121,9 +147,10 @@ export async function showTool(id) {
   const tool = await api(
     "catalog/" + encodeURIComponent(id) + "?include_history=true",
   );
-  const reports = await api(
-    "upgrades?tool_id=" + encodeURIComponent(tool.managed_by || id),
-  );
+  const [reports, ratings] = await Promise.all([
+    api("upgrades?tool_id=" + encodeURIComponent(tool.managed_by || id)),
+    tool.uses ? api("ratings").catch(() => null) : [],
+  ]);
   const { functions = [], commands = [], ...metadata } = tool.native;
   const specs = [...functions, ...commands];
   const hasMetadata = Object.values(metadata).some((v) => v != null);
@@ -144,7 +171,7 @@ export async function showTool(id) {
     `<div class="tagline">${kindTag(tool.kind)}<span class="meta">${esc(tool.categories.join(" · ") || t("uncategorized"))}</span></div>
     <p class="detail-text">${esc(tool.description)}</p>
     <p class="meta">${esc(tool.id)} · ${date(tool.updated)}</p>
-    ${evidence(tool)}
+    ${evidence(tool, ratings)}
     <h3 class="spacer">${label("설치 정보", "Installation")}</h3>
     <dl class="tool-facts">${facts
       .filter(([, value]) => value)

@@ -533,6 +533,7 @@ def recommend(database, router, query, session_id, project, cwd="", task_id=None
 
 def session_detail(database, session_id):
     from .journal import manual_workflows
+    from .ratings import session_ratings
 
     used = defaultdict(list)
     with database.connect() as db:
@@ -551,8 +552,10 @@ def session_detail(database, session_id):
                 (session_id,),
             )
         ]
+        stars = session_ratings(db, session_id)
         for row in experience.usage_rows(db, session_id):
             row.pop("query")
+            row["stars"] = stars.get((row["task_id"], row["tool_id"]))
             used[row["task_id"]].append(row)
         for record in recs:
             record["ranking"] = json.loads(record["ranking"])

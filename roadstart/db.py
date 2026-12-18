@@ -46,6 +46,13 @@ CREATE TABLE IF NOT EXISTS project_sync (
     cwd TEXT PRIMARY KEY COLLATE NOCASE, updated TEXT NOT NULL,
     counts TEXT NOT NULL, warning_count INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS user_ratings (
+    session_id TEXT NOT NULL, task_id TEXT NOT NULL, tool_id TEXT NOT NULL,
+    stars INTEGER NOT NULL CHECK(typeof(stars)='integer' AND stars BETWEEN 1 AND 5),
+    updated TEXT NOT NULL, PRIMARY KEY(session_id,task_id,tool_id),
+    FOREIGN KEY(session_id,task_id,tool_id)
+    REFERENCES tool_uses(session_id,task_id,tool_id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS task_workspaces (
     session_id TEXT NOT NULL, query_key TEXT NOT NULL, cwd TEXT NOT NULL COLLATE NOCASE,
     PRIMARY KEY(session_id,query_key),

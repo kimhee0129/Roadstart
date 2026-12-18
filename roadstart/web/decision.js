@@ -2,6 +2,7 @@ import { language, number, t } from "./i18n.js";
 import { empty, esc, icon, kindTag } from "./ui.js";
 import { outcomeSummary } from "./tasks.js";
 import { evidenceTrail, review } from "./learning.js";
+import { rating } from "./ratings.js";
 
 const modes = ["fusion", "vector", "keyword"];
 const copy = (ko, en) => (language === "ko" ? ko : en);
@@ -175,6 +176,7 @@ function results(uses, legacyIds) {
         ${use.notes ? `<p>${esc(use.notes)}</p>` : ""}
         ${review(use)}
         ${use.name && use.name !== use.tool_id ? `<code>${esc(use.tool_id)}</code>` : ""}
+        ${rating(use.session_id, use.task_id, use.tool_id, use.stars)}
       </div>`;
     })
     .join("");

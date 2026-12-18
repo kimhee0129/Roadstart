@@ -21,6 +21,7 @@ from . import (
     journal,
     management,
     onboarding,
+    ratings,
     trials,
     workflows,
 )
@@ -444,6 +445,8 @@ def create_app(database=None, router_factory=Router):
     @app.get("/api/stats")
     def usage_stats():
         return experience.stats(database)
+
+    ratings.register(app, database)
 
     @app.post("/api/consolidate")
     def consolidate(payload: Target):
